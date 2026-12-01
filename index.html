@@ -285,7 +285,7 @@ function uuidv4() {
  * app.js — logic utama Sistem Informasi Magang (frontend PWA).
  * Ganti API_URL di bawah dengan URL deployment Web App Google Apps Script Anda.
  */
-const APP_VERSION = "2026-11-30.5";
+const APP_VERSION = "2026-12-01.1";
 const API_URL = "https://script.google.com/macros/s/AKfycbx2nrHDqeTBDv22mJJON7pMMSiO59UIJbdQDHI9iMPRrwHKAI6wmHKAUOoK3arkSPLpsg/exec";
 
 const CATEGORIES = [
@@ -1838,15 +1838,24 @@ function compressImageToBase64(file, maxDimension = 1280, quality = 0.7, targetK
                 <form @submit.prevent="changePassword()" style="margin-top:12px;">
                   <div class="field">
                     <label>Kata Sandi Lama</label>
-                    <input type="password" x-model="pwForm.old_password" required autocomplete="current-password" />
+                    <div class="pw" x-data="{ show: false }">
+                      <input :type="show ? 'text' : 'password'" x-model="pwForm.old_password" required autocomplete="current-password" />
+                      <button type="button" @click="show = !show" :aria-label="(show ? 'Sembunyikan ' : 'Lihat ') + 'kata sandi lama'" x-text="show ? 'Sembunyi' : 'Lihat'"></button>
+                    </div>
                   </div>
                   <div class="field">
                     <label>Kata Sandi Baru (min. 8 karakter)</label>
-                    <input type="password" x-model="pwForm.new_password" required minlength="8" autocomplete="new-password" />
+                    <div class="pw" x-data="{ show: false }">
+                      <input :type="show ? 'text' : 'password'" x-model="pwForm.new_password" required minlength="8" autocomplete="new-password" />
+                      <button type="button" @click="show = !show" :aria-label="(show ? 'Sembunyikan ' : 'Lihat ') + 'kata sandi baru'" x-text="show ? 'Sembunyi' : 'Lihat'"></button>
+                    </div>
                   </div>
                   <div class="field">
                     <label>Ulangi Kata Sandi Baru</label>
-                    <input type="password" x-model="pwForm.confirm" required minlength="8" autocomplete="new-password" />
+                    <div class="pw" x-data="{ show: false }">
+                      <input :type="show ? 'text' : 'password'" x-model="pwForm.confirm" required minlength="8" autocomplete="new-password" />
+                      <button type="button" @click="show = !show" :aria-label="(show ? 'Sembunyikan ' : 'Lihat ') + 'ulangan kata sandi baru'" x-text="show ? 'Sembunyi' : 'Lihat'"></button>
+                    </div>
                   </div>
                   <button type="submit" class="btn btn-primary" :disabled="pwLoading">
                     <span x-show="pwLoading" class="spinner"></span> Simpan Kata Sandi
