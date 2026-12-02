@@ -36,7 +36,7 @@ svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke
 .content{width:100%;max-width:1100px;margin:0 auto;padding:16px;padding-bottom:calc(92px + env(safe-area-inset-bottom,0px))}
 .sidebar{display:none}
 .bottom-nav{position:fixed;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom,0px));z-index:30;display:flex;overflow-x:auto;padding:6px;gap:4px;background:rgba(255,255,255,.92);backdrop-filter:blur(14px);border-radius:20px;box-shadow:var(--shadow-up)}
-.bottom-nav button{flex:1;min-width:66px;min-height:52px;border:0;background:none;border-radius:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:10.5px;color:var(--color-text-muted);position:relative;overflow:hidden;transition:background .25s,color .25s,transform .15s}
+.bottom-nav button{flex:1 1 0;min-width:0;padding:0 2px;min-height:52px;border:0;background:none;border-radius:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:10.5px;color:var(--color-text-muted);position:relative;overflow:hidden;transition:background .25s,color .25s,transform .15s}
 .bottom-nav button.active{background:var(--gradient);color:#fff;font-weight:700}
 .bottom-nav button.active svg{animation:pop .45s}
 @media (min-width:900px){
@@ -164,7 +164,7 @@ label.check input{width:18px;height:18px;flex:none;padding:0}
 .row-title{margin:4px 0 10px}
 .stats.three{grid-template-columns:repeat(3,1fr)}
 button.stat{display:flex;flex-direction:column;align-items:flex-start;width:100%;border:0;font:inherit;color:inherit;text-align:left;cursor:pointer}
-.stats .stat[data-status="Draft"]{--c:#475569;--soft:#eef0f6}
+.stats .stat[data-status="Not Uploaded"],.stats .stat[data-status="Draft"]{--c:#475569;--soft:#eef0f6}
 .stats .stat[data-status="Submitted"]{--c:#0284c7;--soft:#e0f2fe}
 .stats .stat[data-status="Revision Needed"]{--c:#d97706;--soft:#fef3c7}
 .stats .stat[data-status="Approved"]{--c:#059669;--soft:#d1fae5}
@@ -173,6 +173,7 @@ button.stat{display:flex;flex-direction:column;align-items:flex-start;width:100%
 .tabs button.active{background:var(--gradient);color:#fff}
 @media (max-width:480px){.stats.three{gap:8px}.stats.three .card{padding:12px}.tabs{gap:4px;padding:4px}.tabs button{white-space:normal;min-width:0;padding:6px 4px;font-size:12px;line-height:1.25}}
 .hint{margin:8px 0 0;padding:8px 12px;border-radius:10px;background:#e0f2fe;color:#075985;font-size:12.5px;font-weight:600}
+.file-btn{cursor:pointer}
 .filter-note{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}
 
 /* masuk halaman: kartu muncul berurutan */
@@ -285,7 +286,7 @@ function uuidv4() {
  * app.js — logic utama Sistem Informasi Magang (frontend PWA).
  * Ganti API_URL di bawah dengan URL deployment Web App Google Apps Script Anda.
  */
-const APP_VERSION = "2026-12-01.1";
+const APP_VERSION = "2026-12-02.1";
 const API_URL = "https://script.google.com/macros/s/AKfycbx2nrHDqeTBDv22mJJON7pMMSiO59UIJbdQDHI9iMPRrwHKAI6wmHKAUOoK3arkSPLpsg/exec";
 
 const CATEGORIES = [
@@ -310,7 +311,8 @@ const STATUS_META = {
   Submitted: { badge: "badge-submitted", icon: "⏳" },
   Approved: { badge: "badge-approved", icon: "✓" },
   "Revision Needed": { badge: "badge-revision", icon: "⚠" },
-  "Verified Academic": { badge: "badge-approved", icon: "✓" }
+  "Verified Academic": { badge: "badge-approved", icon: "✓" },
+  "Not Uploaded": { badge: "badge-draft", icon: "○" }
 };
 
 function appState() {
@@ -336,6 +338,8 @@ function appState() {
     dashboard: {},
     logbooks: [],
     weeklyList: [],
+    reports: [],
+    reportUploading: false,
     evaluations: [],
     users: [],
     placements: [],
@@ -398,6 +402,7 @@ function appState() {
           { key: "dashboard", label: "Beranda", icon: "🏠" },
           { key: "logbook", label: "Logbook", icon: "📝" },
           { key: "weekly", label: "Jurnal", icon: "📅" },
+          { key: "report", label: "Laporan" },
           { key: "profile", label: "Profil", icon: "👤" }
         ];
       }
@@ -407,6 +412,7 @@ function appState() {
           { key: "review_queue", label: "Review" },
           { key: "logbook", label: "Logbook" },
           { key: "weekly", label: "Jurnal" },
+          { key: "report", label: "Laporan" },
           { key: "admin_evaluations", label: "Nilai" },
           { key: "profile", label: "Profil" }
         ];
@@ -417,6 +423,7 @@ function appState() {
           { key: "review_queue", label: "Review" },
           { key: "logbook", label: "Logbook" },
           { key: "weekly", label: "Jurnal" },
+          { key: "report", label: "Laporan" },
           { key: "admin_evaluations", label: "Nilai" },
           { key: "profile", label: "Profil" }
         ];
@@ -426,6 +433,7 @@ function appState() {
           { key: "dashboard", label: "Beranda", icon: "🏠" },
           { key: "logbook", label: "Logbook", icon: "📝" },
           { key: "weekly", label: "Jurnal", icon: "📅" },
+          { key: "report", label: "Laporan" },
           { key: "review_queue", label: "Review", icon: "📋" },
           { key: "admin_users", label: "Pengguna", icon: "👥" },
           { key: "admin_placements", label: "Penempatan", icon: "🏢" },
@@ -444,13 +452,14 @@ function appState() {
       if (view === "dashboard") this.loadDashboard();
       if (view === "logbook") this.loadLogbooks();
       if (view === "weekly") this.loadWeekly();
+      if (view === "report") this.loadReports();
       if (view === "review_queue") this.loadReviewQueue();
       if (view === "profile") this.loadProfile();
       if (view === "admin_users") this.loadUsers();
       if (view === "admin_placements") this.loadPlacements();
       if (view === "admin_evaluations") { this.resetEvaluationForm(); this.loadPlacements(); this.loadEvaluations(); }
       if (view === "admin_activity") this.loadActivity();
-      if (this.isStaff() && ["logbook", "weekly", "review_queue", "profile"].includes(view)) this.loadPlacements();
+      if (this.isStaff() && ["logbook", "weekly", "report", "review_queue", "profile"].includes(view)) this.loadPlacements();
     },
 
     // ================= ADMIN: AKSES PENUH =================
@@ -600,7 +609,8 @@ function appState() {
         profile: "M12 12a4.5 4.5 0 100-9 4.5 4.5 0 000 9zM4 21c0-4.500 4-6 8-6s8 1.500 8 6",
         logout: "M10 4H5v16h5M15 8l4 4-4 4M19 12H9",
         clock: "M12 21a9 9 0 100-18 9 9 0 000 18zM12 7v5l3 2",
-        check: "M4 12l5 5L20 6"
+        check: "M4 12l5 5L20 6",
+        report: "M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h5"
       }[name] || "";
       return '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="' + d + '"/></svg>';
     },
@@ -619,7 +629,7 @@ function appState() {
 
     statusLabel(s) {
       if (s === "Revision Needed" && this.isStaff()) return "Menunggu Revisi";
-      return { Draft: "Draf", Submitted: "Menunggu Review", Approved: "Disetujui", "Revision Needed": "Perlu Revisi", "Verified Academic": "Terverifikasi" }[s] || s;
+      return { "Not Uploaded": "Belum Diunggah", Draft: "Draf", Submitted: "Menunggu Review", Approved: "Disetujui", "Revision Needed": "Perlu Revisi", "Verified Academic": "Terverifikasi" }[s] || s;
     },
 
     approvedPercent() {
@@ -800,6 +810,7 @@ function appState() {
     refreshCurrentView() {
       if (this.view === "logbook") this.loadLogbooks();
       else if (this.view === "weekly") this.loadWeekly();
+      else if (this.view === "report") this.loadReports();
       else if (this.view === "dashboard") this.loadDashboard();
       else if (this.view === "review_queue") this.loadReviewQueue();
     },
@@ -848,15 +859,16 @@ function appState() {
     },
 
     summaryRows() {
-      const cards = (prefix) => [
-        ...(this.isStudent() ? [{ key: prefix + "draft", status: "Draft", label: "Draf", icon: "logbook" }] : []),
+      const cards = (prefix, first) => [
+        ...(this.isStudent() ? [first || { key: prefix + "draft", status: "Draft", label: "Draf", icon: "logbook" }] : []),
         { key: prefix + "submitted", status: "Submitted", label: "Menunggu Review", icon: "clock" },
-        { key: prefix + "revision" + (prefix ? "" : "_needed"), status: "Revision Needed", label: this.isStudent() ? "Perlu Revisi" : "Menunggu Revisi", icon: "weekly" },
+        { key: prefix + "revision" + (prefix === "" ? "_needed" : ""), status: "Revision Needed", label: this.isStudent() ? "Perlu Revisi" : "Menunggu Revisi", icon: "weekly" },
         { key: prefix + "approved", status: "Approved", label: "Disetujui", icon: "check" }
       ];
       return [
         { view: "logbook", title: "Logbook Harian", cards: cards("") },
-        { view: "weekly", title: "Jurnal Mingguan", cards: cards("weekly_") }
+        { view: "weekly", title: "Jurnal Mingguan", cards: cards("weekly_") },
+        { view: "report", title: "Laporan Akhir", cards: cards("report_", { key: "report_draft", status: "Not Uploaded", label: "Belum Diunggah", icon: "report" }) }
       ];
     },
 
@@ -883,6 +895,7 @@ function appState() {
       this.dashboard = {};
       this.logbooks = [];
       this.weeklyList = [];
+      this.reports = [];
       this.evaluations = [];
       this.users = [];
       this.placements = [];
@@ -1130,6 +1143,81 @@ function appState() {
       const json = await this.apiPost("submit_weekly", { id: w.id });
       if (json.status === "success") { this.toast("Jurnal dikirim.", "success"); this.celebrate(); this.loadWeekly(); }
       else if (json.status !== "unauthorized") this.toast(json.message || "Gagal mengirim jurnal.", "error");
+    },
+
+    // ================= LAPORAN AKHIR =================
+    async loadReports() {
+      const json = await this.apiGet("list_reports");
+      if (json.status === "success") this.reports = json.data.sort((a, b) => String(a.student_name).localeCompare(String(b.student_name)));
+    },
+
+    canUploadReport(r) {
+      if (this.isAdmin()) return true;
+      return this.isStudent() && r.status !== "Approved" && !r.closed;
+    },
+
+    reportParties(r) {
+      if (r.status !== "Submitted") return [];
+      const parties = this.isAdmin() ? ["guru", "mentor"] : [this.role()];
+      return parties.filter((p) => (p === "guru" || p === "mentor") && r[p + "_status"] !== "Approved");
+    },
+
+    reportPartyText(r, party) {
+      const name = party === "guru" ? "Guru" : "Mentor";
+      const st = r[party + "_status"];
+      if (st === "Approved") return name + (party === "guru" ? ": disetujui" : ": disahkan");
+      if (st === "Revision Needed") return name + ": minta revisi";
+      return name + (r.status === "Submitted" ? ": menunggu" : ": -");
+    },
+
+    reportDeadlineText(r) {
+      if (!r.deadline) return "";
+      return (r.closed ? "Batas unggah sudah lewat: " : "Batas unggah: ") + this.fmtDate(r.deadline);
+    },
+
+    readAsBase64(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result).split(",")[1] || "");
+        reader.onerror = () => reject(new Error("read"));
+        reader.readAsDataURL(file);
+      });
+    },
+
+    async uploadReport(r, input) {
+      const file = input.files[0];
+      input.value = "";
+      if (!file || this.reportUploading) return;
+      if (!/\.pdf$/i.test(file.name) && file.type !== "application/pdf") { this.toast("File harus berformat PDF.", "warn", 5000); return; }
+      if (file.size > 5 * 1024 * 1024) { this.toast("Ukuran file melebihi 5 MB. Kecilkan PDF lalu coba lagi.", "warn", 6000); return; }
+      if (r.file_url && !confirm("Ganti laporan yang sudah diunggah? Pemeriksaan guru dan pengesahan mentor akan diulang.")) return;
+      this.reportUploading = true;
+      try {
+        const pdf_base64 = await this.readAsBase64(file);
+        const json = await this.apiPost("upload_report", { placement_id: r.placement_id, pdf_base64 });
+        if (json.status === "success") { this.toast("Laporan akhir terunggah.", "success"); this.celebrate(); }
+        else if (json.status !== "unauthorized") this.toast(json.message || "Gagal mengunggah laporan.", "error", 6000);
+        this.loadReports();
+      } catch (err) {
+        this.toast("File tidak bisa dibaca. Coba pilih ulang.", "error", 5000);
+      } finally {
+        this.reportUploading = false;
+      }
+    },
+
+    async reviewReport(r, party, decision) {
+      const notes = this.askNotes(decision);
+      if (notes === null) return;
+      if (this.verifying) return;
+      this.verifying = true;
+      try {
+        const json = await this.apiPost("review_report", { id: r.id, party, decision, notes });
+        if (json.status === "success") this.toast("Pemeriksaan tersimpan.", "success");
+        else if (json.status !== "unauthorized") this.toast(json.message || "Gagal menyimpan.", "error", 6000);
+        this.loadReports();
+      } finally {
+        this.verifying = false;
+      }
     },
 
     // ================= MENTOR / GURU REVIEW =================
@@ -1544,6 +1632,7 @@ function compressImageToBase64(file, maxDimension = 1280, quality = 0.7, targetK
             logbook_form: logbookForm.id ? 'Edit Logbook' : 'Logbook Baru',
             weekly: 'Jurnal Mingguan',
             weekly_form: 'Jurnal Mingguan',
+            report: 'Laporan Akhir',
             profile: 'Profil & Nilai',
             review_queue: 'Antrean Review',
             admin_users: 'Manajemen Pengguna',
@@ -1598,18 +1687,19 @@ function compressImageToBase64(file, maxDimension = 1280, quality = 0.7, targetK
                   <div class="bar"><i :style="'width:' + (periodPercent() || 0) + '%'"></i></div>
                 </div>
               </div>
-              <div class="card" x-show="isStudent() &amp;&amp; (dashboard.revision_needed || dashboard.weekly_revision)">
-                <p>⚠ Perlu direvisi: <strong x-text="dashboard.revision_needed || 0"></strong> logbook dan <strong x-text="dashboard.weekly_revision || 0"></strong> jurnal.</p>
+              <div class="card" x-show="isStudent() &amp;&amp; (dashboard.revision_needed || dashboard.weekly_revision || dashboard.report_revision)">
+                <p>⚠ Perlu direvisi: <strong x-text="dashboard.revision_needed || 0"></strong> logbook, <strong x-text="dashboard.weekly_revision || 0"></strong> jurnal, dan <strong x-text="dashboard.report_revision || 0"></strong> laporan akhir.</p>
                 <div class="row-actions">
                   <button class="btn btn-secondary" x-show="dashboard.revision_needed" @click="openList('logbook', 'Revision Needed')">Lihat Logbook</button>
                   <button class="btn btn-secondary" x-show="dashboard.weekly_revision" @click="openList('weekly', 'Revision Needed')">Lihat Jurnal</button>
+                  <button class="btn btn-secondary" x-show="dashboard.report_revision" @click="openList('report', 'Revision Needed')">Lihat Laporan</button>
                 </div>
               </div>
             </div>
           </template>
 
           <!-- ============ FILTER SISWA (admin) ============ -->
-          <template x-if="isStaff() && (view === 'logbook' || view === 'weekly')">
+          <template x-if="isStaff() && (view === 'logbook' || view === 'weekly' || view === 'report')">
             <div class="field">
               <label for="adminFilter">Tampilkan siswa</label>
               <select id="adminFilter" x-model="adminPlacementId">
@@ -1621,7 +1711,7 @@ function compressImageToBase64(file, maxDimension = 1280, quality = 0.7, targetK
             </div>
           </template>
 
-          <template x-if="statusFilter &amp;&amp; (view === 'logbook' || view === 'weekly')">
+          <template x-if="statusFilter &amp;&amp; (view === 'logbook' || view === 'weekly' || view === 'report')">
             <div class="filter-note">
               <span>Menampilkan: <strong x-text="statusLabel(statusFilter)"></strong></span>
               <button type="button" class="btn btn-secondary" @click="statusFilter = ''">Tampilkan semua</button>
@@ -1770,6 +1860,51 @@ function compressImageToBase64(file, maxDimension = 1280, quality = 0.7, targetK
                     <button class="btn btn-secondary" x-show="canEditWeekly(w)" @click="editWeekly(w)">Edit</button>
                     <button class="btn btn-primary" x-show="canSubmitWeekly(w)" @click="submitWeekly(w)">Kirim</button>
                     <button class="btn btn-secondary danger" x-show="isAdmin()" @click="deleteWeekly(w)">Hapus</button>
+                  </div>
+                </div>
+              </template>
+            </div>
+          </template>
+
+          <!-- ============ LAPORAN AKHIR ============ -->
+          <template x-if="view === 'report'">
+            <div>
+              <p class="caption" x-show="isStudent()" style="margin-bottom:12px;">Ketik laporan di Google Docs sesuai format pada buku panduan, ubah menjadi PDF (maksimal 5 MB), lalu unggah di sini.</p>
+              <template x-if="shown(reports).length === 0">
+                <div class="empty-state card"><span class="emoji">📄</span>Tidak ada data laporan akhir.</div>
+              </template>
+              <template x-for="r in shown(reports)" :key="r.placement_id">
+                <div class="card">
+                  <div class="head">
+                    <div>
+                      <p class="who-name" x-show="isStaff()" x-text="r.student_name"></p>
+                      <h2>Laporan Akhir</h2>
+                      <p class="caption" x-text="r.company_name"></p>
+                    </div>
+                    <span class="badge" :class="statusBadgeClass(r.status)"><span x-text="statusIcon(r.status)"></span> <span x-text="statusLabel(r.status)"></span></span>
+                  </div>
+                  <p class="caption" x-show="reportDeadlineText(r)" x-text="reportDeadlineText(r)"></p>
+                  <div class="tags" x-show="r.status !== 'Not Uploaded'">
+                    <template x-for="p in ['guru', 'mentor']" :key="p"><span class="badge" :class="statusBadgeClass(r[p + '_status'] || 'Draft')" x-text="reportPartyText(r, p)"></span></template>
+                  </div>
+                  <p class="value" x-show="r.file_url"><a :href="r.file_url" target="_blank" rel="noopener" x-text="'Buka PDF: ' + r.file_name"></a></p>
+                  <p class="caption" x-show="r.uploaded_at" x-text="'Diunggah: ' + fmtDate(r.uploaded_at)"></p>
+                  <p class="note" x-show="r.guru_notes" x-text="'Catatan guru: ' + r.guru_notes"></p>
+                  <template x-for="party in reportParties(r)" :key="party">
+                    <div class="row-actions">
+                      <button class="btn btn-primary" :disabled="verifying" @click="reviewReport(r, party, 'approve')" x-text="party === 'mentor' ? (isAdmin() ? '✓ Sahkan sebagai mentor' : '✓ Sahkan') : (isAdmin() ? '✓ Setujui sebagai guru' : '✓ Setujui')"></button>
+                      <button class="btn btn-secondary danger" x-show="party === 'guru'" :disabled="verifying" @click="reviewReport(r, party, 'revision')" x-text="isAdmin() ? '⚠ Revisi sebagai guru' : '⚠ Minta Revisi'"></button>
+                    </div>
+                  </template>
+                  <div class="row-actions" x-show="isAdmin() &amp;&amp; r.status === 'Approved'">
+                    <button class="btn btn-secondary danger" :disabled="verifying" @click="reviewReport(r, 'guru', 'revision')">Buka lagi untuk revisi</button>
+                  </div>
+                  <div class="row-actions" x-show="canUploadReport(r)">
+                    <button type="button" class="btn btn-primary file-btn" :disabled="reportUploading" :class="reportUploading && 'is-loading'" @click="$el.nextElementSibling.click()">
+                      <span x-show="reportUploading" class="spinner"></span>
+                      <span x-text="reportUploading ? 'Mengunggah...' : (r.file_url ? 'Unggah Ulang PDF' : 'Unggah PDF')"></span>
+                    </button>
+                    <input type="file" accept="application/pdf,.pdf" hidden :disabled="reportUploading" @change="uploadReport(r, $event.target)" />
                   </div>
                 </div>
               </template>
