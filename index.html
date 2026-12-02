@@ -286,7 +286,7 @@ function uuidv4() {
  * app.js — logic utama Sistem Informasi Magang (frontend PWA).
  * Ganti API_URL di bawah dengan URL deployment Web App Google Apps Script Anda.
  */
-const APP_VERSION = "2026-12-02.1";
+const APP_VERSION = "2026-12-02.2";
 const API_URL = "https://script.google.com/macros/s/AKfycbx2nrHDqeTBDv22mJJON7pMMSiO59UIJbdQDHI9iMPRrwHKAI6wmHKAUOoK3arkSPLpsg/exec";
 
 const CATEGORIES = [
@@ -305,6 +305,28 @@ const SCORE_LABELS = {
   report_score: "Nilai Laporan",
   presentation_score: "Nilai Presentasi"
 };
+// Kriteria rubrik per komponen; w = bobot relatif di dalam komponen (sama dengan backend).
+const EVAL_GROUPS = [
+  { comp: "mentor_score", title: "Nilai Kinerja Lapangan (NKI) – bobot akhir 60%", roles: ["mentor", "admin"], items: [
+    { key: "m_disiplin", label: "Integritas dan Disiplin", w: 15 },
+    { key: "m_adaptasi", label: "Adaptasi dan Kerja Sama", w: 15 },
+    { key: "m_komunikasi", label: "Komunikasi Profesional", w: 10 },
+    { key: "m_teknis", label: "Penguasaan Teknis Tugas", w: 20 },
+    { key: "m_k3lh", label: "Penerapan K3LH", w: 10 } ] },
+  { comp: "logbook_score", title: "Jurnal dan Logbook Harian – bobot akhir 15%", roles: ["guru", "admin"], items: [
+    { key: "l_konsistensi", label: "Konsistensi pengisian", w: 1 },
+    { key: "l_kelengkapan", label: "Kelengkapan data", w: 1 },
+    { key: "l_refleksi", label: "Kedalaman refleksi soft skills", w: 1 } ] },
+  { comp: "report_score", title: "Laporan Akhir – bobot akhir 15%", roles: ["guru", "admin"], items: [
+    { key: "r_sistematika", label: "Sistematika penulisan", w: 1 },
+    { key: "r_kerapian", label: "Kerapian portofolio", w: 1 },
+    { key: "r_analisis", label: "Analisis integrasi teori sekolah", w: 1 } ] },
+  { comp: "presentation_score", title: "Presentasi / Uji Lisan – bobot akhir 10%", roles: ["guru", "admin"], items: [
+    { key: "p_artikulasi", label: "Kelancaran artikulasi lisan", w: 1 },
+    { key: "p_penguasaan", label: "Penguasaan materi", w: 1 },
+    { key: "p_ketepatan", label: "Ketepatan menjawab pertanyaan", w: 1 } ] }
+];
+const EVAL_KEYS = EVAL_GROUPS.flatMap((g) => g.items.map((i) => i.key));
 
 const STATUS_META = {
   Draft: { badge: "badge-draft", icon: "✎" },
@@ -368,7 +390,7 @@ function appState() {
     bulkImportRaw: "",
     newUserForm: { identity_number: "", name: "", email: "", role: "siswa", phone_number: "" },
     newPlacementForm: { student_id: "", mentor_id: "", guru_id: "", company_name: "", department: "", start_date: "", end_date: "" },
-    evaluationForm: { placement_id: "", mentor_score: "", logbook_score: "", report_score: "", presentation_score: "" },
+    evaluationForm: { placement_id: "" },
 
     // ---------- kredensial sementara (hanya di memori, tidak disimpan) ----------
     credentials: [],
@@ -529,22 +551,32 @@ function appState() {
     },
 
     // ---------- nilai ----------
-    scoreFields() {
+    evalGroups() {
       const r = this.role();
-      const keys = r === "mentor" ? ["mentor_score"]
-        : r === "guru" ? ["logbook_score", "report_score", "presentation_score"]
-        : Object.keys(SCORE_LABELS);
-      return keys.map((key) => ({ key, label: SCORE_LABELS[key] }));
+      return EVAL_GROUPS.filter((g) => g.roles.includes(r));
+    },
+    groupAvg(g) {
+      let sum = 0, wsum = 0;
+      for (const it of g.items) {
+        const v = String(this.evaluationForm[it.key] ?? "").trim();
+        if (v === "" || !(Number(v) >= 0 && Number(v) <= 100)) return "";
+        sum += Number(v) * it.w; wsum += it.w;
+      }
+      return Math.round((sum / wsum) * 100) / 100;
+    },
+    criteriaOf(ev) {
+      try { return ev && ev.criteria_json ? JSON.parse(ev.criteria_json) : {}; } catch (e) { return {}; }
     },
     show(v) { return v === "" || v === undefined || v === null ? "-" : v; },
     evaluationOf(placementId) { return this.evaluations.find((e) => e.placement_id === placementId); },
     resetEvaluationForm() {
-      this.evaluationForm = { placement_id: "", mentor_score: "", logbook_score: "", report_score: "", presentation_score: "" };
+      this.evaluationForm = { placement_id: "" };
+      EVAL_KEYS.forEach((k) => { this.evaluationForm[k] = ""; });
     },
     pickEvaluation() {
-      const old = this.evaluationOf(this.evaluationForm.placement_id) || {};
-      Object.keys(SCORE_LABELS).forEach((k) => {
-        this.evaluationForm[k] = old[k] === undefined || old[k] === null ? "" : old[k];
+      const crit = this.criteriaOf(this.evaluationOf(this.evaluationForm.placement_id));
+      EVAL_KEYS.forEach((k) => {
+        this.evaluationForm[k] = crit[k] === undefined || crit[k] === null ? "" : crit[k];
       });
     },
 
@@ -1456,16 +1488,18 @@ function appState() {
     async saveEvaluation() {
       const f = this.evaluationForm;
       if (!f.placement_id) { this.toast("Pilih siswa dulu.", "warn"); return; }
-      // Kirim hanya nilai yang berubah, supaya isian pihak lain tidak tertimpa.
-      const old = this.evaluationOf(f.placement_id) || {};
+      // Kirim hanya kriteria yang berubah, supaya isian pihak lain tidak tertimpa.
+      const crit = this.criteriaOf(this.evaluationOf(f.placement_id));
       const payload = { placement_id: f.placement_id };
       let count = 0;
-      for (const { key, label } of this.scoreFields()) {
-        const v = String(f[key] ?? "").trim();
-        if (v === "" || v === String(old[key] ?? "")) continue;
-        if (!(Number(v) >= 0 && Number(v) <= 100)) { this.toast(label + " harus 0 sampai 100.", "warn"); return; }
-        payload[key] = Number(v);
-        count++;
+      for (const g of this.evalGroups()) {
+        for (const it of g.items) {
+          const v = String(f[it.key] ?? "").trim();
+          if (v === "" || v === String(crit[it.key] ?? "")) continue;
+          if (!(Number(v) >= 0 && Number(v) <= 100)) { this.toast(it.label + " harus 0 sampai 100.", "warn"); return; }
+          payload[it.key] = Number(v);
+          count++;
+        }
       }
       if (!count) { this.toast("Belum ada nilai baru atau yang diubah.", "warn"); return; }
       const json = await this.apiPost("save_evaluation", payload);
@@ -1958,10 +1992,10 @@ function compressImageToBase64(file, maxDimension = 1280, quality = 0.7, targetK
                   <div>
                     <p x-show="isStaff()" x-text="studentName(ev.placement_id)" style="font-weight:600;"></p>
                     <div class="grid-2" style="margin-top:8px;">
-                      <p class="caption">Nilai Mentor (60%)<br /><strong x-text="show(ev.mentor_score)"></strong></p>
-                      <p class="caption">Nilai Logbook<br /><strong x-text="show(ev.logbook_score)"></strong></p>
-                      <p class="caption">Nilai Laporan<br /><strong x-text="show(ev.report_score)"></strong></p>
-                      <p class="caption">Nilai Presentasi<br /><strong x-text="show(ev.presentation_score)"></strong></p>
+                      <p class="caption">Nilai Kinerja Lapangan (60%)<br /><strong x-text="show(ev.mentor_score)"></strong></p>
+                      <p class="caption">Jurnal dan Logbook (15%)<br /><strong x-text="show(ev.logbook_score)"></strong></p>
+                      <p class="caption">Laporan Akhir (15%)<br /><strong x-text="show(ev.report_score)"></strong></p>
+                      <p class="caption">Presentasi (10%)<br /><strong x-text="show(ev.presentation_score)"></strong></p>
                     </div>
                     <hr style="margin:12px 0;border-color:var(--color-border);" />
                     <p>Nilai Akhir: <strong x-text="show(ev.final_score)"></strong> — <span x-text="ev.predicate"></span></p>
@@ -2236,7 +2270,7 @@ function compressImageToBase64(file, maxDimension = 1280, quality = 0.7, targetK
             <div>
               <form class="card" novalidate @submit.prevent="saveEvaluation()">
                 <h2>Input Nilai Magang</h2>
-                <p class="caption">Nilai Akhir = 60% Nilai Mentor + 40% rata-rata (Logbook, Laporan, Presentasi). Muncul setelah keempatnya terisi. Kolom kosong tidak mengubah nilai tersimpan.</p>
+                <p class="caption">Isi nilai tiap kriteria rubrik (0-100). Rata-rata komponen dan nilai akhir dihitung otomatis: Nilai Akhir = 60% NKI + 15% Jurnal dan Logbook + 15% Laporan + 10% Presentasi. Nilai akhir muncul setelah keempat komponen lengkap. Kolom kosong tidak mengubah nilai tersimpan.</p>
                 <div class="field" style="margin-top:12px;">
                   <label for="ev_placement">Siswa</label>
                   <select id="ev_placement" x-model="evaluationForm.placement_id" @change="pickEvaluation()">
@@ -2246,14 +2280,20 @@ function compressImageToBase64(file, maxDimension = 1280, quality = 0.7, targetK
                     </template>
                   </select>
                 </div>
-                <div class="grid-2">
-                  <template x-for="f in scoreFields()" :key="f.key">
-                    <div class="field">
-                      <label :for="'ev_' + f.key" x-text="f.label + ' (0-100)'"></label>
-                      <input type="number" min="0" max="100" step="any" :id="'ev_' + f.key" x-model="evaluationForm[f.key]" />
+                <template x-for="g in evalGroups()" :key="g.comp">
+                  <fieldset style="border:1px solid var(--color-border);border-radius:12px;padding:12px;margin:12px 0;">
+                    <legend style="font-weight:600;padding:0 6px;" x-text="g.title"></legend>
+                    <div class="grid-2">
+                      <template x-for="it in g.items" :key="it.key">
+                        <div class="field">
+                          <label :for="'ev_' + it.key" x-text="it.label + (g.items[0].w > 1 ? ' (bobot ' + it.w + ')' : '') + ' (0-100)'"></label>
+                          <input type="number" min="0" max="100" step="any" :id="'ev_' + it.key" x-model="evaluationForm[it.key]" />
+                        </div>
+                      </template>
                     </div>
-                  </template>
-                </div>
+                    <p class="caption">Rata-rata komponen: <strong x-text="show(groupAvg(g))"></strong></p>
+                  </fieldset>
+                </template>
                 <button type="submit" class="btn btn-primary">Simpan Nilai</button>
               </form>
               <div class="card overflow-x">
