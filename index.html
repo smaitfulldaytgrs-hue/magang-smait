@@ -286,7 +286,7 @@ function uuidv4() {
  * app.js — logic utama Sistem Informasi Magang (frontend PWA).
  * Ganti API_URL di bawah dengan URL deployment Web App Google Apps Script Anda.
  */
-const APP_VERSION = "2026-12-02.2";
+const APP_VERSION = "2026-12-03.1";
 const API_URL = "https://script.google.com/macros/s/AKfycbx2nrHDqeTBDv22mJJON7pMMSiO59UIJbdQDHI9iMPRrwHKAI6wmHKAUOoK3arkSPLpsg/exec";
 
 const CATEGORIES = [
@@ -375,6 +375,12 @@ function appState() {
     logbookFormLoading: false,
     photoPreview: null,
     photoBase64: null,
+    attendance: [], attSummary: [], holidays: [], attBusy: false, attFilterPlacement: "", attOnlyPending: false,
+    attMode: "WFO",
+    cam: { open: false, ready: false, shot: "", base64: "", capturedAt: "", forDate: "", error: "" },
+    leaveForm: { type: "Sakit", start_date: "", end_date: "", reason: "", doc_base64: "", doc_preview: "" },
+    adminAtt: { placement_id: "", type: "Hadir", start_date: "", end_date: "", work_mode: "WFO", time_in: "", reason: "", doc_base64: "", doc_preview: "" },
+    holidayForm: { start_date: "", end_date: "", placement_id: "", note: "" },
 
     categoryOptions: CATEGORIES,
     verifying: false,
@@ -389,7 +395,7 @@ function appState() {
     bulkImportRows: [],
     bulkImportRaw: "",
     newUserForm: { identity_number: "", name: "", email: "", role: "siswa", phone_number: "" },
-    newPlacementForm: { student_id: "", mentor_id: "", guru_id: "", company_name: "", department: "", start_date: "", end_date: "" },
+    newPlacementForm: { student_id: "", mentor_id: "", guru_id: "", company_name: "", department: "", start_date: "", end_date: "", start_time: "08:00" },
     evaluationForm: { placement_id: "" },
 
     // ---------- kredensial sementara (hanya di memori, tidak disimpan) ----------
@@ -424,6 +430,7 @@ function appState() {
           { key: "dashboard", label: "Beranda", icon: "🏠" },
           { key: "logbook", label: "Logbook", icon: "📝" },
           { key: "weekly", label: "Jurnal", icon: "📅" },
+          { key: "attendance", label: "Presensi" },
           { key: "report", label: "Laporan" },
           { key: "profile", label: "Profil", icon: "👤" }
         ];
@@ -443,6 +450,7 @@ function appState() {
         return [
           { key: "dashboard", label: "Beranda" },
           { key: "review_queue", label: "Review" },
+          { key: "attendance", label: "Presensi" },
           { key: "logbook", label: "Logbook" },
           { key: "weekly", label: "Jurnal" },
           { key: "report", label: "Laporan" },
@@ -457,6 +465,7 @@ function appState() {
           { key: "weekly", label: "Jurnal", icon: "📅" },
           { key: "report", label: "Laporan" },
           { key: "review_queue", label: "Review", icon: "📋" },
+          { key: "attendance", label: "Presensi" },
           { key: "admin_users", label: "Pengguna", icon: "👥" },
           { key: "admin_placements", label: "Penempatan", icon: "🏢" },
           { key: "admin_evaluations", label: "Nilai", icon: "🏆" },
@@ -469,19 +478,21 @@ function appState() {
 
     goto(view) {
       this.view = view;
+      this.attOnlyPending = false;
       this.statusFilter = "";
       this.reviewTab = "mine";
       if (view === "dashboard") this.loadDashboard();
       if (view === "logbook") this.loadLogbooks();
       if (view === "weekly") this.loadWeekly();
       if (view === "report") this.loadReports();
+      if (view === "attendance") this.loadAttendance();
       if (view === "review_queue") this.loadReviewQueue();
       if (view === "profile") this.loadProfile();
       if (view === "admin_users") this.loadUsers();
       if (view === "admin_placements") this.loadPlacements();
-      if (view === "admin_evaluations") { this.resetEvaluationForm(); this.loadPlacements(); this.loadEvaluations(); }
+      if (view === "admin_evaluations") { this.resetEvaluationForm(); this.loadPlacements(); this.loadEvaluations(); this.loadAttSummary(); }
       if (view === "admin_activity") this.loadActivity();
-      if (this.isStaff() && ["logbook", "weekly", "report", "review_queue", "profile"].includes(view)) this.loadPlacements();
+      if (this.isStaff() && ["logbook", "weekly", "report", "review_queue", "profile", "attendance"].includes(view)) this.loadPlacements();
     },
 
     // ================= ADMIN: AKSES PENUH =================
@@ -619,18 +630,19 @@ function appState() {
     },
 
     editPlacement(p) {
-      this.newPlacementForm = { ...p, start_date: this.dateOnly(p.start_date), end_date: this.dateOnly(p.end_date) };
+      this.newPlacementForm = { ...p, start_date: this.dateOnly(p.start_date), end_date: this.dateOnly(p.end_date), start_time: p.start_time || "08:00" };
       window.scrollTo({ top: 0, behavior: "smooth" });
     },
 
     resetPlacementForm() {
-      this.newPlacementForm = { student_id: "", mentor_id: "", guru_id: "", company_name: "", department: "", start_date: "", end_date: "" };
+      this.newPlacementForm = { student_id: "", mentor_id: "", guru_id: "", company_name: "", department: "", start_date: "", end_date: "", start_time: "08:00" };
     },
 
     // ================= TAMPILAN =================
     svg(name) {
       const d = {
         dashboard: "M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10",
+        attendance: "M4 8h3l2-3h6l2 3h3v11H4zM12 17a3.500 3.500 0 100-7 3.500 3.500 0 000 7z",
         logbook: "M4 20h4L20 8l-4-4L4 16zM14 6l4 4",
         weekly: "M4 6h16v15H4zM4 10h16M8 3v5M16 3v5",
         review_queue: "M9 4h6v3H9zM9 5H5v16h14V5h-4M8 14l3 3 5-6",
@@ -843,6 +855,7 @@ function appState() {
       if (this.view === "logbook") this.loadLogbooks();
       else if (this.view === "weekly") this.loadWeekly();
       else if (this.view === "report") this.loadReports();
+      else if (this.view === "attendance") this.loadAttendance();
       else if (this.view === "dashboard") this.loadDashboard();
       else if (this.view === "review_queue") this.loadReviewQueue();
     },
@@ -918,7 +931,7 @@ function appState() {
     async loadDashboard() {
       const json = await this.apiGet("dashboard_summary");
       if (json.status === "success") this.dashboard = json.data;
-      if (this.session.user.role === "siswa") this.loadProfile();
+      if (this.session.user.role === "siswa") { this.loadProfile(); this.loadAttSummary(); }
     },
 
     resetData() {
@@ -928,6 +941,10 @@ function appState() {
       this.logbooks = [];
       this.weeklyList = [];
       this.reports = [];
+      this.attendance = [];
+      this.attSummary = [];
+      this.holidays = [];
+      this.stopCamera();
       this.evaluations = [];
       this.users = [];
       this.placements = [];
@@ -935,7 +952,7 @@ function appState() {
       this.activities = [];
       this.resetEvaluationForm();
       this.adminPlacementId = "";
-      this.newPlacementForm = { student_id: "", mentor_id: "", guru_id: "", company_name: "", department: "", start_date: "", end_date: "" };
+      this.newPlacementForm = { student_id: "", mentor_id: "", guru_id: "", company_name: "", department: "", start_date: "", end_date: "", start_time: "08:00" };
       this.logbookForm = this_defaultLogbookForm();
       this.photoPreview = null;
       this.photoBase64 = null;
@@ -1177,6 +1194,252 @@ function appState() {
       else if (json.status !== "unauthorized") this.toast(json.message || "Gagal mengirim jurnal.", "error");
     },
 
+
+    // ================= PRESENSI =================
+    witaNow() {
+      const p = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Makassar", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+        .formatToParts(new Date()).reduce((o, x) => { o[x.type] = x.value; return o; }, {});
+      return { date: p.year + "-" + p.month + "-" + p.day, time: p.hour + ":" + p.minute, stamp: p.year + "-" + p.month + "-" + p.day + " " + p.hour + ":" + p.minute };
+    },
+
+    async loadAttSummary() {
+      const json = await this.apiGet("attendance_summary");
+      if (json.status === "success") this.attSummary = json.data;
+    },
+
+    async loadAttendance() {
+      const [a, s, h] = await Promise.all([this.apiGet("list_attendance"), this.apiGet("attendance_summary"), this.apiGet("list_holidays")]);
+      if (a.status === "success") this.attendance = a.data;
+      if (s.status === "success") this.attSummary = s.data;
+      if (h.status === "success") this.holidays = h.data;
+    },
+
+    mySummary() { return this.attSummary[0] || null; },
+    summaryOf(placementId) { return this.attSummary.find((x) => x.placement_id === placementId) || null; },
+
+    todayEntry() {
+      const sm = this.mySummary();
+      return sm && sm.today_entry_id ? this.attendance.find((a) => a.id === sm.today_entry_id) : null;
+    },
+
+    todayText() {
+      const sm = this.mySummary();
+      if (!sm) return "Memuat...";
+      if (!sm.today_working) return "Hari ini bukan hari kerja (akhir pekan, libur, atau di luar masa magang).";
+      const e = this.todayEntry();
+      if (e && e.type === "Hadir") return "Hadir pukul " + e.time_in.replace(":", ".") + " WITA" + (e.late === "Ya" ? " (terlambat)" : "") + ", mode " + e.work_mode + ".";
+      if (e) return e.type + " (" + this.attStatusText(e.status).toLowerCase() + ").";
+      return "Belum presensi. Jam mulai kerja " + sm.start_time.replace(":", ".") + " WITA, toleransi 15 menit.";
+    },
+
+    attStatusText(s) { return { Approved: "Sah", Pending: "Menunggu persetujuan", Rejected: "Ditolak", Invalid: "Tidak valid" }[s] || s; },
+    attBadge(s) { return this.statusBadgeClass({ Approved: "Approved", Pending: "Submitted", Rejected: "Revision Needed", Invalid: "Revision Needed" }[s] || "Draft"); },
+    attDateText(a) { return a.end_date && a.end_date !== a.date ? this.fmtDate(a.date) + " s/d " + this.fmtDate(a.end_date) : this.fmtDate(a.date); },
+    attSourceText(a) { return a.source === "Susulan" ? "Susulan" : a.source === "Admin" ? "Diinput Admin" : ""; },
+
+    shownAttendance() {
+      const rank = { Pending: 0, Approved: 1, Invalid: 2, Rejected: 3 };
+      return this.attendance
+        .filter((a) => !this.attFilterPlacement || a.placement_id === this.attFilterPlacement)
+        .filter((a) => !this.attOnlyPending || a.status === "Pending")
+        .slice()
+        .sort((x, y) => (rank[x.status] - rank[y.status]) || (x.date < y.date ? 1 : x.date > y.date ? -1 : 0));
+    },
+    attName(placementId) { const s = this.summaryOf(placementId); return s ? s.student_name : this.studentName(placementId); },
+
+    // ---- kamera dalam aplikasi (tanpa menyimpan ke galeri HP) ----
+    async openCamera(forDate) {
+      this.cam = { open: true, ready: false, shot: "", base64: "", capturedAt: "", forDate: forDate || "", error: "" };
+      try {
+        this.camStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 960 } }, audio: false });
+        await this.$nextTick();
+        const v = document.getElementById("camvideo");
+        v.srcObject = this.camStream;
+        v.onloadedmetadata = () => { this.cam.ready = true; };
+        v.play && v.play().catch(() => {});
+      } catch (err) {
+        this.cam.error = "Kamera tidak bisa dibuka. Izinkan akses kamera untuk aplikasi ini. Bila kamera rusak, hubungi guru pendamping atau Admin untuk presensi manual.";
+      }
+    },
+
+    stopCamera() {
+      if (this.camStream) { this.camStream.getTracks().forEach((t) => t.stop()); this.camStream = null; }
+    },
+
+    closeCamera() {
+      this.stopCamera();
+      this.cam = { open: false, ready: false, shot: "", base64: "", capturedAt: "", forDate: "", error: "" };
+    },
+
+    takeShot() {
+      const v = document.getElementById("camvideo");
+      if (!v || !v.videoWidth) { this.toast("Kamera belum siap, tunggu sebentar.", "warn"); return; }
+      const w = 640, hgt = Math.round((v.videoHeight / v.videoWidth) * w);
+      const c = document.createElement("canvas");
+      c.width = w; c.height = hgt;
+      const g = c.getContext("2d");
+      g.drawImage(v, 0, 0, w, hgt);
+      const now = new Date();
+      const tz = "Asia/Makassar";
+      const tanggal = now.toLocaleDateString("id-ID", { timeZone: tz, weekday: "long", day: "numeric", month: "long", year: "numeric" });
+      const jam = now.toLocaleTimeString("id-ID", { timeZone: tz, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).replace(":", ".");
+      const sm = this.mySummary();
+      const lines = [
+        this.session.user.name,
+        tanggal + ", " + jam + " WITA",
+        (sm ? sm.company_name : (this.placement && this.placement.company_name) || "") + " | " + this.attMode
+      ];
+      const fs = Math.round(w * 0.036);
+      const bh = fs * (lines.length + 0.9);
+      g.fillStyle = "rgba(0,0,0,.62)";
+      g.fillRect(0, hgt - bh, w, bh);
+      g.fillStyle = "#fff";
+      g.font = "600 " + fs + "px sans-serif";
+      g.textBaseline = "top";
+      lines.forEach((t, i) => g.fillText(t, 12, hgt - bh + fs * 0.45 + i * fs * 1.12, w - 24));
+      let q = 0.72, url = c.toDataURL("image/jpeg", q);
+      while (url.length * 0.75 / 1024 > 160 && q > 0.35) { q -= 0.1; url = c.toDataURL("image/jpeg", q); }
+      this.cam.shot = url;
+      this.cam.base64 = url.split(",")[1];
+      this.cam.capturedAt = this.witaNow().stamp;
+      this.stopCamera();
+    },
+
+    retakeShot() { const d = this.cam.forDate; this.openCamera(d); },
+
+    async sendAttendance() {
+      const sm = this.mySummary();
+      if (!sm || !this.cam.base64 || this.attBusy) return;
+      this.attBusy = true;
+      try {
+        const json = await this.apiPost("submit_attendance", {
+          placement_id: sm.placement_id, work_mode: this.attMode, photo_base64: this.cam.base64, mime_type: "image/jpeg",
+          for_date: this.cam.forDate || this.witaNow().date, captured_at: this.cam.capturedAt, client_uuid: uuidv4()
+        }, { queueOffline: true });
+        if (json.status === "success") {
+          this.toast(json.makeup ? "Presensi susulan terkirim, menunggu persetujuan guru." : json.late ? "Presensi tercatat (terlambat)." : "Presensi tercatat. Selamat bekerja!", json.late ? "warn" : "success", 5000);
+          this.closeCamera();
+        } else if (json.status === "offline_queued") {
+          this.closeCamera();
+        } else if (json.status !== "unauthorized") {
+          this.toast(json.message || "Gagal mengirim presensi.", "error", 6000);
+        }
+        this.loadAttendance();
+      } finally {
+        this.attBusy = false;
+      }
+    },
+
+    async pickDoc(input, target) {
+      const file = input.files[0];
+      input.value = "";
+      if (!file) return;
+      try {
+        const c = await compressImageToBase64(file, 1280, 0.7, 300);
+        target.doc_base64 = c.base64;
+        target.doc_preview = c.dataUrl;
+      } catch (err) {
+        this.toast("Foto tidak bisa dibaca. Pilih ulang.", "error");
+      }
+    },
+
+    async submitLeave() {
+      const sm = this.mySummary();
+      const f = this.leaveForm;
+      if (!sm || this.attBusy) return;
+      if (!f.start_date) { this.toast("Isi tanggal mulai.", "warn"); return; }
+      if (!f.reason.trim()) { this.toast("Alasan wajib diisi.", "warn"); return; }
+      this.attBusy = true;
+      try {
+        const json = await this.apiPost("submit_leave", {
+          placement_id: sm.placement_id, type: f.type, start_date: f.start_date, end_date: f.end_date || f.start_date,
+          reason: f.reason, doc_base64: f.doc_base64, mime_type: "image/jpeg", client_uuid: uuidv4()
+        }, { queueOffline: true });
+        if (json.status === "success") {
+          this.toast("Pengajuan terkirim. Guru dan mentor sudah diberi tahu lewat email.", "success", 5000);
+          this.leaveForm = { type: "Sakit", start_date: "", end_date: "", reason: "", doc_base64: "", doc_preview: "" };
+        } else if (json.status !== "unauthorized" && json.status !== "offline_queued") {
+          this.toast(json.message || "Gagal mengirim pengajuan.", "error", 6000);
+        }
+        this.loadAttendance();
+      } finally {
+        this.attBusy = false;
+      }
+    },
+
+    async reviewAttendance(a, decision) {
+      let notes = "";
+      if (decision !== "approve") {
+        const ans = prompt(decision === "invalid" ? "Alasan presensi ini tidak valid (wajib):" : "Alasan penolakan (wajib):");
+        if (ans === null) return;
+        if (!ans.trim()) { this.toast("Catatan wajib diisi.", "warn"); return; }
+        notes = ans.trim();
+      }
+      const json = await this.apiPost("review_attendance", { id: a.id, decision, notes });
+      if (json.status === "success") this.toast("Tersimpan.", "success");
+      else if (json.status !== "unauthorized") this.toast(json.message || "Gagal menyimpan.", "error", 6000);
+      this.loadAttendance();
+    },
+
+    async adminAddAttendance() {
+      const f = this.adminAtt;
+      if (!f.placement_id) { this.toast("Pilih siswa dulu.", "warn"); return; }
+      if (!f.start_date) { this.toast("Isi tanggal.", "warn"); return; }
+      if (!f.reason.trim()) { this.toast("Catatan atau alasan wajib diisi.", "warn"); return; }
+      if (this.attBusy) return;
+      this.attBusy = true;
+      try {
+        const json = await this.apiPost("admin_attendance", { ...f, end_date: f.end_date || f.start_date, mime_type: "image/jpeg" });
+        if (json.status === "success") {
+          this.toast("Tersimpan.", "success");
+          this.adminAtt = { ...this.adminAtt, start_date: "", end_date: "", time_in: "", reason: "", doc_base64: "", doc_preview: "" };
+        } else if (json.status !== "unauthorized") this.toast(json.message || "Gagal menyimpan.", "error", 6000);
+        this.loadAttendance();
+      } finally {
+        this.attBusy = false;
+      }
+    },
+
+    async attachDoc(a, input) {
+      const file = input.files[0];
+      input.value = "";
+      if (!file) return;
+      try {
+        const c = await compressImageToBase64(file, 1280, 0.7, 300);
+        const json = await this.apiPost("attach_attendance_doc", { id: a.id, doc_base64: c.base64, mime_type: "image/jpeg" });
+        if (json.status === "success") this.toast("Surat terlampir.", "success");
+        else if (json.status !== "unauthorized") this.toast(json.message || "Gagal melampirkan.", "error", 6000);
+        this.loadAttendance();
+      } catch (err) {
+        this.toast("Foto tidak bisa dibaca. Pilih ulang.", "error");
+      }
+    },
+
+    async deleteAttendance(a) {
+      if (!confirm("Hapus data presensi ini?")) return;
+      const json = await this.apiPost("delete_attendance", { id: a.id });
+      if (json.status === "success") this.toast("Dihapus.", "success");
+      else if (json.status !== "unauthorized") this.toast(json.message || "Gagal menghapus.", "error");
+      this.loadAttendance();
+    },
+
+    async addHoliday() {
+      const f = this.holidayForm;
+      if (!f.start_date) { this.toast("Isi tanggal libur.", "warn"); return; }
+      const json = await this.apiPost("add_holiday", { ...f, end_date: f.end_date || f.start_date });
+      if (json.status === "success") {
+        this.toast("Hari libur disimpan (" + json.added + " hari).", "success");
+        this.holidayForm = { start_date: "", end_date: "", placement_id: "", note: "" };
+      } else if (json.status !== "unauthorized") this.toast(json.message || "Gagal menyimpan.", "error");
+      this.loadAttendance();
+    },
+
+    async deleteHoliday(h) {
+      const json = await this.apiPost("delete_holiday", { id: h.id });
+      if (json.status !== "success" && json.status !== "unauthorized") this.toast(json.message || "Gagal menghapus.", "error");
+      this.loadAttendance();
+    },
+
     // ================= LAPORAN AKHIR =================
     async loadReports() {
       const json = await this.apiGet("list_reports");
@@ -1378,7 +1641,7 @@ function appState() {
       const json = await this.apiPost(editing ? "update_placement" : "create_placement", this.newPlacementForm);
       if (json.status === "success") {
         this.toast(editing ? "Penempatan diperbarui." : "Penempatan dibuat.", "success");
-        this.newPlacementForm = { student_id: "", mentor_id: "", guru_id: "", company_name: "", department: "", start_date: "", end_date: "" };
+        this.newPlacementForm = { student_id: "", mentor_id: "", guru_id: "", company_name: "", department: "", start_date: "", end_date: "", start_time: "08:00" };
         this.loadPlacements();
       } else {
         this.toast(json.message || "Gagal membuat penempatan.", "error");
@@ -1672,6 +1935,7 @@ function compressImageToBase64(file, maxDimension = 1280, quality = 0.7, targetK
             admin_users: 'Manajemen Pengguna',
             admin_placements: 'Manajemen Penempatan',
             admin_evaluations: 'Nilai Magang',
+            attendance: 'Presensi',
             admin_activity: 'Aktivitas Pengguna'
           }[view] || 'MagangIC'"></h1>
           <div style="display:flex;align-items:center;gap:10px;">
@@ -1720,6 +1984,15 @@ function compressImageToBase64(file, maxDimension = 1280, quality = 0.7, targetK
                   <p class="caption" style="margin:14px 0 0">Masa magang berjalan: <strong x-text="periodPercent() + '%'"></strong></p>
                   <div class="bar"><i :style="'width:' + (periodPercent() || 0) + '%'"></i></div>
                 </div>
+              </div>
+              <div class="card" id="att-card" x-show="isStudent() &amp;&amp; mySummary()">
+                <h2>Presensi</h2>
+                <p class="caption" x-text="todayText()"></p>
+                <div class="row-actions"><button class="btn btn-secondary" @click="goto('attendance')">Buka Presensi</button></div>
+              </div>
+              <div class="card" id="att-pending" x-show="isStaff() &amp;&amp; dashboard.attendance_pending">
+                <p>📷 Presensi menunggu persetujuan: <strong x-text="dashboard.attendance_pending || 0"></strong></p>
+                <div class="row-actions" x-show="role() !== 'mentor'"><button class="btn btn-secondary" @click="goto('attendance'); attOnlyPending = true">Lihat</button></div>
               </div>
               <div class="card" x-show="isStudent() &amp;&amp; (dashboard.revision_needed || dashboard.weekly_revision || dashboard.report_revision)">
                 <p>⚠ Perlu direvisi: <strong x-text="dashboard.revision_needed || 0"></strong> logbook, <strong x-text="dashboard.weekly_revision || 0"></strong> jurnal, dan <strong x-text="dashboard.report_revision || 0"></strong> laporan akhir.</p>
@@ -1969,6 +2242,192 @@ function compressImageToBase64(file, maxDimension = 1280, quality = 0.7, targetK
                 <button type="button" class="btn btn-secondary" @click="view = 'weekly'">Batal</button>
               </div>
             </form>
+          </template>
+
+          <!-- ============ PRESENSI ============ -->
+          <template x-if="view === 'attendance'">
+            <div>
+              <!-- SISWA -->
+              <template x-if="isStudent()">
+                <div>
+                  <div class="card">
+                    <h2>Presensi Hari Ini</h2>
+                    <p class="caption" id="today-text" x-text="todayText()"></p>
+                    <template x-if="mySummary() &amp;&amp; (mySummary().today_working &amp;&amp; !mySummary().today_entry_id || mySummary().yesterday_open) &amp;&amp; !cam.open">
+                      <div>
+                        <div class="field" style="margin-top:12px;">
+                          <label for="att_mode">Mode kerja</label>
+                          <select id="att_mode" x-model="attMode"><option value="WFO">WFO (di tempat kerja)</option><option value="WFH">WFH (dari rumah)</option></select>
+                        </div>
+                        <div class="row-actions">
+                          <button class="btn btn-primary" id="btn-cam" x-show="mySummary().today_working &amp;&amp; !mySummary().today_entry_id" @click="openCamera('')">📷 Presensi Sekarang</button>
+                          <button class="btn btn-secondary" id="btn-cam-y" x-show="mySummary().yesterday_open" @click="openCamera(mySummary().yesterday)" x-text="'Presensi susulan ' + fmtDate(mySummary().yesterday)"></button>
+                        </div>
+                        <p class="hint">Foto selfie diambil lewat kamera aplikasi dan tidak tersimpan di galeri HP. Susulan perlu persetujuan guru.</p>
+                      </div>
+                    </template>
+                    <template x-if="cam.open">
+                      <div style="margin-top:12px;">
+                        <p class="caption" x-show="cam.forDate" x-text="'Presensi susulan untuk ' + fmtDate(cam.forDate)"></p>
+                        <p class="note" x-show="cam.error" x-text="cam.error"></p>
+                        <video id="camvideo" autoplay playsinline muted x-show="!cam.shot &amp;&amp; !cam.error" style="width:100%;max-width:420px;border-radius:14px;background:#000;transform:scaleX(-1);display:block"></video>
+                        <img id="camshot" x-show="cam.shot" :src="cam.shot" alt="Hasil foto presensi" style="width:100%;max-width:420px;border-radius:14px;display:block" />
+                        <div class="row-actions">
+                          <button class="btn btn-primary" id="btn-shot" x-show="!cam.shot &amp;&amp; !cam.error" :disabled="!cam.ready" @click="takeShot()">Ambil Foto</button>
+                          <button class="btn btn-primary" id="btn-send" x-show="cam.shot" :disabled="attBusy" @click="sendAttendance()">Kirim Presensi</button>
+                          <button class="btn btn-secondary" x-show="cam.shot" @click="retakeShot()">Ulangi</button>
+                          <button class="btn btn-secondary" @click="closeCamera()">Batal</button>
+                        </div>
+                      </div>
+                    </template>
+                  </div>
+                  <div class="card" x-show="mySummary()">
+                    <h2>Rekap Saya</h2>
+                    <div class="grid-2" style="margin-top:8px;">
+                      <p class="caption">Hadir<br /><strong x-text="mySummary() ? mySummary().hadir : 0"></strong></p>
+                      <p class="caption">Terlambat<br /><strong x-text="mySummary() ? mySummary().terlambat : 0"></strong></p>
+                      <p class="caption">Izin<br /><strong x-text="mySummary() ? mySummary().izin : 0"></strong></p>
+                      <p class="caption">Sakit<br /><strong x-text="mySummary() ? mySummary().sakit : 0"></strong></p>
+                      <p class="caption">Alpa<br /><strong x-text="mySummary() ? mySummary().alpa : 0"></strong></p>
+                      <p class="caption">Kehadiran<br /><strong x-text="mySummary() &amp;&amp; mySummary().persen !== '' ? mySummary().persen + '%' : '-'"></strong></p>
+                    </div>
+                  </div>
+                  <form class="card" novalidate @submit.prevent="submitLeave()">
+                    <h2>Ajukan Izin atau Sakit</h2>
+                    <p class="caption">Beri tahu juga mentor dan guru lewat WhatsApp bila mendesak. Sakit lebih dari 1 hari: kirim surat dokter ke guru, atau lampirkan fotonya di sini.</p>
+                    <div class="grid-2" style="margin-top:12px;">
+                      <div class="field"><label for="lv_type">Jenis</label><select id="lv_type" x-model="leaveForm.type"><option>Sakit</option><option>Izin</option></select></div>
+                      <div class="field"><label for="lv_start">Tanggal mulai</label><input id="lv_start" type="date" x-model="leaveForm.start_date" /></div>
+                      <div class="field"><label for="lv_end">Tanggal selesai (bila lebih dari 1 hari)</label><input id="lv_end" type="date" x-model="leaveForm.end_date" /></div>
+                    </div>
+                    <div class="field"><label for="lv_reason">Alasan</label><textarea id="lv_reason" rows="2" x-model="leaveForm.reason"></textarea></div>
+                    <div class="row-actions">
+                      <button type="button" class="btn btn-secondary file-btn" @click="$el.nextElementSibling.click()" x-text="leaveForm.doc_base64 ? 'Ganti foto surat' : 'Lampirkan foto surat (opsional)'"></button>
+                      <input type="file" accept="image/*" hidden @change="pickDoc($event.target, leaveForm)" />
+                    </div>
+                    <img x-show="leaveForm.doc_preview" :src="leaveForm.doc_preview" alt="Pratinjau surat" style="max-width:200px;border-radius:10px;margin-top:8px" />
+                    <button type="submit" class="btn btn-primary" id="btn-leave" :disabled="attBusy">Kirim Pengajuan</button>
+                  </form>
+                </div>
+              </template>
+
+              <!-- GURU / ADMIN -->
+              <template x-if="isStaff()">
+                <div>
+                  <div class="card overflow-x">
+                    <h2>Rekap Presensi</h2>
+                    <table class="data-table" id="att-summary">
+                      <thead><tr><th>Siswa</th><th>Hadir</th><th>Terlambat</th><th>Izin</th><th>Sakit</th><th>Alpa</th><th>Menunggu</th><th>%</th></tr></thead>
+                      <tbody>
+                        <template x-for="s in attSummary" :key="s.placement_id">
+                          <tr><td x-text="s.student_name"></td><td x-text="s.hadir"></td><td x-text="s.terlambat"></td><td x-text="s.izin"></td><td x-text="s.sakit"></td><td x-text="s.alpa"></td><td x-text="s.menunggu"></td><td x-text="s.persen === '' ? '-' : s.persen"></td></tr>
+                        </template>
+                      </tbody>
+                    </table>
+                  </div>
+                  <div class="card">
+                    <div class="grid-2">
+                      <div class="field"><label for="att_f_pl">Siswa</label>
+                        <select id="att_f_pl" x-model="attFilterPlacement"><option value="">Semua siswa</option>
+                          <template x-for="s in attSummary" :key="s.placement_id"><option :value="s.placement_id" x-text="s.student_name"></option></template>
+                        </select>
+                      </div>
+                      <div class="field"><label>&nbsp;</label><label style="display:flex;gap:8px;align-items:center;"><input type="checkbox" x-model="attOnlyPending" /> Hanya yang menunggu persetujuan</label></div>
+                    </div>
+                  </div>
+                  <template x-if="isAdmin()">
+                    <div>
+                      <form class="card" novalidate @submit.prevent="adminAddAttendance()">
+                        <h2>Input Manual (Admin)</h2>
+                        <p class="caption">Untuk siswa yang kameranya rusak, atau izin/sakit yang dilaporkan lewat guru. Langsung berstatus sah dan tercatat di Aktivitas.</p>
+                        <div class="grid-2" style="margin-top:12px;">
+                          <div class="field"><label for="aa_pl">Siswa</label>
+                            <select id="aa_pl" x-model="adminAtt.placement_id"><option value="">Pilih siswa</option>
+                              <template x-for="s in attSummary" :key="s.placement_id"><option :value="s.placement_id" x-text="s.student_name"></option></template>
+                            </select>
+                          </div>
+                          <div class="field"><label for="aa_type">Jenis</label><select id="aa_type" x-model="adminAtt.type"><option>Hadir</option><option>Sakit</option><option>Izin</option></select></div>
+                          <div class="field"><label for="aa_start">Tanggal (mulai)</label><input id="aa_start" type="date" x-model="adminAtt.start_date" /></div>
+                          <div class="field" x-show="adminAtt.type !== 'Hadir'"><label for="aa_end">Tanggal selesai</label><input id="aa_end" type="date" x-model="adminAtt.end_date" /></div>
+                          <div class="field" x-show="adminAtt.type === 'Hadir'"><label for="aa_mode">Mode kerja</label><select id="aa_mode" x-model="adminAtt.work_mode"><option>WFO</option><option>WFH</option></select></div>
+                          <div class="field" x-show="adminAtt.type === 'Hadir'"><label for="aa_time">Jam masuk (kosong = jam mulai kerja)</label><input id="aa_time" type="time" x-model="adminAtt.time_in" /></div>
+                        </div>
+                        <div class="field"><label for="aa_reason" x-text="adminAtt.type === 'Hadir' ? 'Catatan alasan presensi manual' : 'Alasan'"></label><textarea id="aa_reason" rows="2" x-model="adminAtt.reason"></textarea></div>
+                        <div class="row-actions" x-show="adminAtt.type !== 'Hadir'">
+                          <button type="button" class="btn btn-secondary file-btn" @click="$el.nextElementSibling.click()" x-text="adminAtt.doc_base64 ? 'Ganti foto surat' : 'Lampirkan foto surat (opsional)'"></button>
+                          <input type="file" accept="image/*" hidden @change="pickDoc($event.target, adminAtt)" />
+                        </div>
+                        <button type="submit" class="btn btn-primary" id="btn-adminatt" :disabled="attBusy">Simpan</button>
+                      </form>
+                      <div class="card">
+                        <h2>Hari Libur</h2>
+                        <p class="caption">Kosongkan "Penempatan" untuk libur semua siswa. Akhir pekan otomatis bukan hari kerja.</p>
+                        <div class="grid-2" style="margin-top:12px;">
+                          <div class="field"><label for="hl_start">Tanggal mulai</label><input id="hl_start" type="date" x-model="holidayForm.start_date" /></div>
+                          <div class="field"><label for="hl_end">Tanggal selesai</label><input id="hl_end" type="date" x-model="holidayForm.end_date" /></div>
+                          <div class="field"><label for="hl_pl">Penempatan</label>
+                            <select id="hl_pl" x-model="holidayForm.placement_id"><option value="">Semua siswa</option>
+                              <template x-for="s in attSummary" :key="s.placement_id"><option :value="s.placement_id" x-text="s.student_name"></option></template>
+                            </select>
+                          </div>
+                          <div class="field"><label for="hl_note">Keterangan</label><input id="hl_note" x-model="holidayForm.note" /></div>
+                        </div>
+                        <button class="btn btn-primary" id="btn-holiday" @click="addHoliday()">Simpan Libur</button>
+                        <template x-for="h in holidays" :key="h.id">
+                          <p class="value" style="display:flex;gap:8px;align-items:center;justify-content:space-between;">
+                            <span x-text="fmtDate(h.date) + ' - ' + h.note + (h.placement_id ? ' (' + attName(h.placement_id) + ')' : '')"></span>
+                            <button class="btn btn-secondary danger" @click="deleteHoliday(h)">Hapus</button>
+                          </p>
+                        </template>
+                      </div>
+                    </div>
+                  </template>
+                </div>
+              </template>
+
+              <!-- DAFTAR (semua) -->
+              <template x-if="shownAttendance().length === 0">
+                <div class="empty-state card"><span class="emoji">📷</span>Belum ada data presensi.</div>
+              </template>
+              <template x-for="a in shownAttendance()" :key="a.id">
+                <div class="card att-item" :data-att="a.id">
+                  <div class="head">
+                    <div>
+                      <p class="who-name" x-show="isStaff()" x-text="attName(a.placement_id)"></p>
+                      <h2 x-text="attDateText(a)"></h2>
+                      <p class="caption" x-text="a.type === 'Hadir' ? ('Hadir ' + a.time_in.replace(':', '.') + ' WITA, ' + a.work_mode + (a.late === 'Ya' ? ', terlambat' : '')) : a.type"></p>
+                      <p class="caption" x-show="attSourceText(a)" x-text="attSourceText(a)"></p>
+                    </div>
+                    <span class="badge" :class="attBadge(a.status)" x-text="attStatusText(a.status)"></span>
+                  </div>
+                  <p class="value" x-show="a.reason" x-text="a.reason"></p>
+                  <p class="note" x-show="a.guru_notes" x-text="'Catatan: ' + a.guru_notes"></p>
+                  <template x-if="a.photo_url">
+                    <a class="photo" :href="photoLink(a.photo_url)" target="_blank" rel="noopener" x-data="{ broken: false }">
+                      <img x-show="!broken" :src="photoSrc(a.photo_url)" referrerpolicy="no-referrer" loading="lazy" alt="Selfie presensi" @error="broken = true" />
+                      <span x-text="broken ? 'Pratinjau tidak tersedia. Buka di Drive' : 'Ketuk untuk memperbesar'"></span>
+                    </a>
+                  </template>
+                  <p class="value" x-show="a.doc_url"><a :href="a.doc_url" target="_blank" rel="noopener">Buka foto surat</a></p>
+                  <div class="row-actions" x-show="(role() === 'guru' || isAdmin()) &amp;&amp; a.status === 'Pending'">
+                    <button class="btn btn-primary" @click="reviewAttendance(a, 'approve')">✓ Setujui</button>
+                    <button class="btn btn-secondary danger" @click="reviewAttendance(a, 'reject')">Tolak</button>
+                  </div>
+                  <div class="row-actions" x-show="(role() === 'guru' || isAdmin()) &amp;&amp; a.status === 'Approved' &amp;&amp; a.type === 'Hadir'">
+                    <button class="btn btn-secondary danger" @click="reviewAttendance(a, 'invalid')">Tandai Tidak Valid</button>
+                  </div>
+                  <div class="row-actions" x-show="isAdmin()">
+                    <template x-if="a.type !== 'Hadir'">
+                      <span>
+                        <button type="button" class="btn btn-secondary file-btn" @click="$el.nextElementSibling.click()">Lampirkan surat</button>
+                        <input type="file" accept="image/*" hidden @change="attachDoc(a, $event.target)" />
+                      </span>
+                    </template>
+                    <button class="btn btn-secondary danger" @click="deleteAttendance(a)">Hapus</button>
+                  </div>
+                </div>
+              </template>
+            </div>
           </template>
 
           <!-- ============ PROFIL & NILAI ============ -->
@@ -2224,6 +2683,7 @@ function compressImageToBase64(file, maxDimension = 1280, quality = 0.7, targetK
                   <div class="field"><label>Divisi</label><input x-model="newPlacementForm.department" /></div>
                   <div class="field"><label>Tanggal Mulai</label><input type="date" x-model="newPlacementForm.start_date" /></div>
                   <div class="field"><label>Tanggal Selesai</label><input type="date" x-model="newPlacementForm.end_date" /></div>
+                  <div class="field"><label>Jam Mulai Kerja (WITA)</label><input type="time" x-model="newPlacementForm.start_time" /></div>
                 </div>
                 <button class="btn btn-primary" @click="createPlacement()">Simpan Penempatan</button>
                 <button class="btn btn-secondary" x-show="newPlacementForm.id" @click="resetPlacementForm()">Batal Edit</button>
@@ -2280,6 +2740,12 @@ function compressImageToBase64(file, maxDimension = 1280, quality = 0.7, targetK
                     </template>
                   </select>
                 </div>
+                <template x-if="evaluationForm.placement_id &amp;&amp; summaryOf(evaluationForm.placement_id)">
+                  <div class="note" id="eval-att" style="margin:12px 0;">
+                    <strong>Rekap presensi (acuan Integritas dan Disiplin):</strong>
+                    <span x-text="'hadir ' + summaryOf(evaluationForm.placement_id).hadir + ', terlambat ' + summaryOf(evaluationForm.placement_id).terlambat + ', izin ' + summaryOf(evaluationForm.placement_id).izin + ', sakit ' + summaryOf(evaluationForm.placement_id).sakit + ', alpa ' + summaryOf(evaluationForm.placement_id).alpa + ' (kehadiran ' + (summaryOf(evaluationForm.placement_id).persen === '' ? '-' : summaryOf(evaluationForm.placement_id).persen + '%') + ')'"></span>
+                  </div>
+                </template>
                 <template x-for="g in evalGroups()" :key="g.comp">
                   <fieldset style="border:1px solid var(--color-border);border-radius:12px;padding:12px;margin:12px 0;">
                     <legend style="font-weight:600;padding:0 6px;" x-text="g.title"></legend>
