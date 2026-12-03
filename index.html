@@ -286,7 +286,7 @@ function uuidv4() {
  * app.js — logic utama Sistem Informasi Magang (frontend PWA).
  * Ganti API_URL di bawah dengan URL deployment Web App Google Apps Script Anda.
  */
-const APP_VERSION = "2026-12-03.1";
+const APP_VERSION = "2026-12-03.2";
 const API_URL = "https://script.google.com/macros/s/AKfycbx2nrHDqeTBDv22mJJON7pMMSiO59UIJbdQDHI9iMPRrwHKAI6wmHKAUOoK3arkSPLpsg/exec";
 
 const CATEGORIES = [
@@ -931,7 +931,8 @@ function appState() {
     async loadDashboard() {
       const json = await this.apiGet("dashboard_summary");
       if (json.status === "success") this.dashboard = json.data;
-      if (this.session.user.role === "siswa") { this.loadProfile(); this.loadAttSummary(); }
+      if (this.session.user.role === "siswa") this.loadProfile();
+      this.loadAttSummary();
     },
 
     resetData() {
@@ -1235,6 +1236,15 @@ function appState() {
     attStatusText(s) { return { Approved: "Sah", Pending: "Menunggu persetujuan", Rejected: "Ditolak", Invalid: "Tidak valid" }[s] || s; },
     attBadge(s) { return this.statusBadgeClass({ Approved: "Approved", Pending: "Submitted", Rejected: "Revision Needed", Invalid: "Revision Needed" }[s] || "Draft"); },
     attDateText(a) { return a.end_date && a.end_date !== a.date ? this.fmtDate(a.date) + " s/d " + this.fmtDate(a.end_date) : this.fmtDate(a.date); },
+    belumList() { return (this.attSummary || []).filter((s) => s.today_status === "Belum" || s.today_status === "Lewat"); },
+    waLink(s) {
+      let n = String(s.student_phone || "").replace(/\D/g, "");
+      if (!n) return "";
+      if (n.startsWith("0")) n = "62" + n.slice(1);
+      else if (n.startsWith("8")) n = "62" + n;
+      const msg = "Assalamu'alaikum, ananda " + s.student_name + ". Mohon segera melakukan presensi hari ini di aplikasi magang (jam masuk " + String(s.start_time || "08:00").replace(":", ".") + " WITA). Jika berhalangan, silakan ajukan izin atau sakit di aplikasi. Terima kasih.";
+      return "https://wa.me/" + n + "?text=" + encodeURIComponent(msg);
+    },
     attSourceText(a) { return a.source === "Susulan" ? "Susulan" : a.source === "Admin" ? "Diinput Admin" : ""; },
 
     shownAttendance() {
@@ -1370,7 +1380,8 @@ function appState() {
     async reviewAttendance(a, decision) {
       let notes = "";
       if (decision !== "approve") {
-        const ans = prompt(decision === "invalid" ? "Alasan presensi ini tidak valid (wajib):" : "Alasan penolakan (wajib):");
+        const ask = { invalid: "Alasan presensi ini tidak valid (wajib):", forgive: "Alasan keterlambatan dimaafkan (wajib):", restore: "Alasan presensi dipulihkan (wajib):" };
+        const ans = prompt(ask[decision] || "Alasan penolakan (wajib):");
         if (ans === null) return;
         if (!ans.trim()) { this.toast("Catatan wajib diisi.", "warn"); return; }
         notes = ans.trim();
@@ -1990,8 +2001,12 @@ function compressImageToBase64(file, maxDimension = 1280, quality = 0.7, targetK
                 <p class="caption" x-text="todayText()"></p>
                 <div class="row-actions"><button class="btn btn-secondary" @click="goto('attendance')">Buka Presensi</button></div>
               </div>
+              <div class="card" id="belum-line" x-show="role() !== 'mentor' &amp;&amp; isStaff() &amp;&amp; belumList().length">
+                <p>⏰ Belum presensi hari ini: <strong x-text="belumList().length"></strong> siswa</p>
+                <div class="row-actions"><button class="btn btn-secondary" @click="goto('attendance')">Lihat</button></div>
+              </div>
               <div class="card" id="att-pending" x-show="isStaff() &amp;&amp; dashboard.attendance_pending">
-                <p>📷 Presensi menunggu persetujuan: <strong x-text="dashboard.attendance_pending || 0"></strong></p>
+                <p x-show="dashboard.attendance_pending">📷 Presensi menunggu persetujuan: <strong x-text="dashboard.attendance_pending || 0"></strong></p>
                 <div class="row-actions" x-show="role() !== 'mentor'"><button class="btn btn-secondary" @click="goto('attendance'); attOnlyPending = true">Lihat</button></div>
               </div>
               <div class="card" x-show="isStudent() &amp;&amp; (dashboard.revision_needed || dashboard.weekly_revision || dashboard.report_revision)">
@@ -2314,6 +2329,20 @@ function compressImageToBase64(file, maxDimension = 1280, quality = 0.7, targetK
               <!-- GURU / ADMIN -->
               <template x-if="isStaff()">
                 <div>
+                  <div class="card" id="belum-card">
+                    <h2>Belum Presensi Hari Ini</h2>
+                    <p class="caption" x-show="belumList().length === 0">Semua siswa sudah presensi, atau hari ini libur.</p>
+                    <template x-for="s in belumList()" :key="s.placement_id">
+                      <div class="belum-row" :data-belum="s.placement_id" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--border,#e5e5e5)">
+                        <div>
+                          <strong x-text="s.student_name"></strong>
+                          <p class="caption" x-text="s.company_name + ' · masuk ' + String(s.start_time).replace(':', '.') + ' WITA' + (s.today_status === 'Lewat' ? ' · lewat jam masuk' : '')"></p>
+                        </div>
+                        <a class="btn btn-secondary" x-show="waLink(s)" :href="waLink(s)" target="_blank" rel="noopener">WhatsApp</a>
+                        <span class="caption" x-show="!waLink(s)">No. HP kosong</span>
+                      </div>
+                    </template>
+                  </div>
                   <div class="card overflow-x">
                     <h2>Rekap Presensi</h2>
                     <table class="data-table" id="att-summary">
@@ -2395,7 +2424,7 @@ function compressImageToBase64(file, maxDimension = 1280, quality = 0.7, targetK
                     <div>
                       <p class="who-name" x-show="isStaff()" x-text="attName(a.placement_id)"></p>
                       <h2 x-text="attDateText(a)"></h2>
-                      <p class="caption" x-text="a.type === 'Hadir' ? ('Hadir ' + a.time_in.replace(':', '.') + ' WITA, ' + a.work_mode + (a.late === 'Ya' ? ', terlambat' : '')) : a.type"></p>
+                      <p class="caption" x-text="a.type === 'Hadir' ? ('Hadir ' + a.time_in.replace(':', '.') + ' WITA, ' + a.work_mode + (a.late === 'Ya' ? ', terlambat' : a.late === 'Dimaafkan' ? ', terlambat dimaafkan' : '')) : a.type"></p>
                       <p class="caption" x-show="attSourceText(a)" x-text="attSourceText(a)"></p>
                     </div>
                     <span class="badge" :class="attBadge(a.status)" x-text="attStatusText(a.status)"></span>
@@ -2415,6 +2444,10 @@ function compressImageToBase64(file, maxDimension = 1280, quality = 0.7, targetK
                   </div>
                   <div class="row-actions" x-show="(role() === 'guru' || isAdmin()) &amp;&amp; a.status === 'Approved' &amp;&amp; a.type === 'Hadir'">
                     <button class="btn btn-secondary danger" @click="reviewAttendance(a, 'invalid')">Tandai Tidak Valid</button>
+                    <button class="btn btn-secondary" x-show="a.late === 'Ya'" @click="reviewAttendance(a, 'forgive')">Maafkan Keterlambatan</button>
+                  </div>
+                  <div class="row-actions" x-show="(role() === 'guru' || isAdmin()) &amp;&amp; a.status === 'Invalid'">
+                    <button class="btn btn-secondary" @click="reviewAttendance(a, 'restore')">Pulihkan</button>
                   </div>
                   <div class="row-actions" x-show="isAdmin()">
                     <template x-if="a.type !== 'Hadir'">
