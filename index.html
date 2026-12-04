@@ -167,6 +167,10 @@ img.preview{max-width:100%;border-radius:12px}
 .slim-row .btn{padding:6px 12px;font-size:13px;flex-shrink:0}
 @media (max-width:480px){.stats .card.stat{padding:10px 8px;text-align:left}.stats .stat-icon{display:none}.stats .stat-num{font-size:26px;line-height:1.1}.stats .stat .caption{font-size:11px;margin:0}.row-title{margin:12px 0 6px;font-size:15px}.hero{padding:16px}}
 .moreBtn{width:100%;margin-bottom:12px}
+.recap{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;margin-top:8px;text-align:center}
+.recap div{background:rgba(128,128,128,.08);border-radius:10px;padding:6px 2px}
+.recap b{display:block;font-size:18px;line-height:1.2}
+.recap span{font-size:10.5px;opacity:.75}
 .detail .photo img{max-height:200px;width:auto;max-width:100%;object-fit:cover}
 .tap h2{white-space:nowrap}
 .field input[type=checkbox]{width:auto}
@@ -311,7 +315,7 @@ function uuidv4() {
  * app.js — logic utama Sistem Informasi Magang (frontend PWA).
  * Ganti API_URL di bawah dengan URL deployment Web App Google Apps Script Anda.
  */
-const APP_VERSION = "2026-12-04.1";
+const APP_VERSION = "2026-12-04.2";
 const API_URL = "https://script.google.com/macros/s/AKfycbx2nrHDqeTBDv22mJJON7pMMSiO59UIJbdQDHI9iMPRrwHKAI6wmHKAUOoK3arkSPLpsg/exec";
 
 const CATEGORIES = [
@@ -2391,15 +2395,15 @@ function compressImageToBase64(file, maxDimension = 1280, quality = 0.7, targetK
                       </div>
                     </template>
                   </div>
-                  <div class="card" x-show="mySummary()">
-                    <h2>Rekap Saya</h2>
-                    <div class="grid-2" style="margin-top:8px;">
-                      <p class="caption">Hadir<br /><strong x-text="mySummary() ? mySummary().hadir : 0"></strong></p>
-                      <p class="caption">Terlambat<br /><strong x-text="mySummary() ? mySummary().terlambat : 0"></strong></p>
-                      <p class="caption">Izin<br /><strong x-text="mySummary() ? mySummary().izin : 0"></strong></p>
-                      <p class="caption">Sakit<br /><strong x-text="mySummary() ? mySummary().sakit : 0"></strong></p>
-                      <p class="caption">Alpa<br /><strong x-text="mySummary() ? mySummary().alpa : 0"></strong></p>
-                      <p class="caption">Kehadiran<br /><strong x-text="mySummary() &amp;&amp; mySummary().persen !== '' ? mySummary().persen + '%' : '-'"></strong></p>
+                  <div class="card slim" id="my-recap" x-show="mySummary()">
+                    <strong>Rekap Saya</strong>
+                    <div class="recap">
+                      <div><b x-text="mySummary() ? mySummary().hadir : 0"></b><span>Hadir</span></div>
+                      <div><b x-text="mySummary() ? mySummary().terlambat : 0"></b><span>Telat</span></div>
+                      <div><b x-text="mySummary() ? mySummary().izin : 0"></b><span>Izin</span></div>
+                      <div><b x-text="mySummary() ? mySummary().sakit : 0"></b><span>Sakit</span></div>
+                      <div><b x-text="mySummary() ? mySummary().alpa : 0"></b><span>Alpa</span></div>
+                      <div><b x-text="mySummary() &amp;&amp; mySummary().persen !== '' ? mySummary().persen + '%' : '-'"></b><span>Hadir %</span></div>
                     </div>
                   </div>
                   <form class="card" novalidate @submit.prevent="submitLeave()">
