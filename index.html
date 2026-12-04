@@ -151,7 +151,11 @@ img.preview{max-width:100%;border-radius:12px}
 .tap{cursor:pointer;-webkit-tap-highlight-color:transparent;align-items:center}
 .card.item{padding:10px 14px;margin-bottom:8px}
 .card.item h2{font-size:15px;margin:0}
-.tap .caption{margin:2px 0 0;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:58vw}
+.tap>:first-child{min-width:0;flex:1 1 auto}
+.tap .caption{margin:2px 0 0;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.tap .right .badge{white-space:nowrap;font-size:11.5px;padding:3px 9px}
+.chk{display:flex;gap:8px;align-items:center;margin:10px 0 0;font-size:14px}
+.chk input{width:18px;height:18px;flex:none;margin:0;padding:0}
 .tap .right{display:flex;align-items:center;gap:6px;flex-shrink:0}
 .chev{display:inline-block;transition:transform .2s;opacity:.55}
 .open>.tap .chev,.open>.group-head .chev{transform:rotate(90deg)}
@@ -318,7 +322,7 @@ function uuidv4() {
  * app.js — logic utama Sistem Informasi Magang (frontend PWA).
  * Ganti API_URL di bawah dengan URL deployment Web App Google Apps Script Anda.
  */
-const APP_VERSION = "2026-12-04.4";
+const APP_VERSION = "2026-12-05.5";
 const API_URL = "https://script.google.com/macros/s/AKfycbx2nrHDqeTBDv22mJJON7pMMSiO59UIJbdQDHI9iMPRrwHKAI6wmHKAUOoK3arkSPLpsg/exec";
 
 const CATEGORIES = [
@@ -706,6 +710,13 @@ function appState() {
       const x = new Date(d + "T00:00:00");
       return isNaN(x) ? d : x.toLocaleDateString("id-ID", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
     },
+    fmtLong(v) {
+      const d = this.dateOnly(v);
+      if (!d) return "-";
+      const x = new Date(d + "T00:00:00");
+      return isNaN(x) ? d : x.toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" });
+    },
+    statusLabelS(s) { return s === "Submitted" ? "Menunggu" : this.statusLabel(s); },
     fmtDate(v) {
       const d = this.dateOnly(v);
       if (!d) return "-";
@@ -2226,7 +2237,7 @@ function compressImageToBase64(file, maxDimension = 1280, quality = 0.7, targetK
                       <h2 x-text="fmtShort(entry.date)"></h2>
                       <p class="caption" x-text="entry.work_mode + ' · ' + snip(entry.activity_desc, 60)"></p>
                     </div>
-                    <div class="right"><span class="badge" :class="statusBadgeClass(entry.status)"><span x-text="entry._saving ? '⏳' : entry._failed ? '⚠' : statusIcon(entry.status)"></span> <span x-text="entry._saving ? 'Menyimpan…' : entry._failed ? 'Gagal' : statusLabel(entry.status)"></span></span><span class="chev">▸</span></div>
+                    <div class="right"><span class="badge" :class="statusBadgeClass(entry.status)"><span x-text="entry._saving ? '⏳' : entry._failed ? '⚠' : statusIcon(entry.status)"></span> <span x-text="entry._saving ? 'Menyimpan…' : entry._failed ? 'Gagal' : statusLabelS(entry.status)"></span></span><span class="chev">▸</span></div>
                   </div>
                   <div class="detail" x-show="isOpen(entry.id)">
                   <p class="hint" x-show="entry._failed" x-text="entry._error"></p>
@@ -2346,7 +2357,7 @@ function compressImageToBase64(file, maxDimension = 1280, quality = 0.7, targetK
                       <h2 x-text="'Minggu ke-' + w.week_number"></h2>
                       <p class="caption" x-text="snip(w.summary_text, 60)"></p>
                     </div>
-                    <div class="right"><span class="badge" :class="statusBadgeClass(w.status)" x-text="statusLabel(w.status)"></span><span class="chev">▸</span></div>
+                    <div class="right"><span class="badge" :class="statusBadgeClass(w.status)" x-text="statusLabelS(w.status)"></span><span class="chev">▸</span></div>
                   </div>
                   <div class="detail" x-show="isOpen(w.id)">
                   <div class="tags">
@@ -2394,7 +2405,7 @@ function compressImageToBase64(file, maxDimension = 1280, quality = 0.7, targetK
                       <h2 x-text="isStaff() ? r.student_name : 'Laporan Akhir'"></h2>
                       <p class="caption" x-text="r.company_name"></p>
                     </div>
-                    <div class="right"><span class="badge" :class="statusBadgeClass(r.status)"><span x-text="statusIcon(r.status)"></span> <span x-text="statusLabel(r.status)"></span></span><span class="chev">▸</span></div>
+                    <div class="right"><span class="badge" :class="statusBadgeClass(r.status)"><span x-text="statusIcon(r.status)"></span> <span x-text="statusLabelS(r.status)"></span></span><span class="chev">▸</span></div>
                   </div>
                   <div class="detail" x-show="isOpen('rp' + r.placement_id)">
                   <p class="caption" x-show="reportDeadlineText(r)" x-text="reportDeadlineText(r)"></p>
@@ -2549,13 +2560,13 @@ function compressImageToBase64(file, maxDimension = 1280, quality = 0.7, targetK
                     </table>
                   </div>
                   <div class="card">
-                    <div class="grid-2">
-                      <div class="field"><label for="att_f_pl">Siswa</label>
+                    <div>
+                      <div class="field" style="margin-bottom:0"><label for="att_f_pl">Siswa</label>
                         <select id="att_f_pl" x-model="attFilterPlacement"><option value="">Semua siswa</option>
                           <template x-for="s in attSummary" :key="s.placement_id"><option :value="s.placement_id" x-text="s.student_name"></option></template>
                         </select>
                       </div>
-                      <div class="field"><label>&nbsp;</label><label style="display:flex;gap:8px;align-items:center;"><input type="checkbox" x-model="attOnlyPending" /> Hanya yang menunggu persetujuan</label></div>
+                      <label class="chk"><input type="checkbox" x-model="attOnlyPending" /> Hanya yang menunggu persetujuan</label>
                     </div>
                   </div>
                   <template x-if="isAdmin()">
@@ -2689,7 +2700,7 @@ function compressImageToBase64(file, maxDimension = 1280, quality = 0.7, targetK
                 <p class="caption" style="margin-top:8px;">Divisi</p>
                 <p x-text="placement?.department"></p>
                 <p class="caption" style="margin-top:8px;">Periode</p>
-                <p x-text="(placement?.start_date || '-') + ' s/d ' + (placement?.end_date || '-')"></p>
+                <p x-text="fmtLong(placement?.start_date) + ' s/d ' + fmtLong(placement?.end_date)"></p>
               </div>
               <div class="card">
                 <h2>Rekap Nilai Akhir</h2>
@@ -2761,7 +2772,7 @@ function compressImageToBase64(file, maxDimension = 1280, quality = 0.7, targetK
                       <p class="who-name" x-text="studentName(item.placement_id)"></p>
                       <p class="caption" x-text="item.week_number === undefined ? ('Logbook ' + fmtDate(item.date) + ' · ' + snip(item.activity_desc, 40)) : ('Jurnal minggu ke-' + item.week_number)"></p>
                     </div>
-                    <div class="right"><span class="badge" :class="statusBadgeClass(item.status)" x-text="statusLabel(item.status)"></span><span class="chev">▸</span></div>
+                    <div class="right"><span class="badge" :class="statusBadgeClass(item.status)" x-text="statusLabelS(item.status)"></span><span class="chev">▸</span></div>
                   </div>
                   <div class="detail nohead" x-show="isOpen('rq' + item.id)">
                   <p class="hint" x-show="item.week_number === undefined &amp;&amp; item.status === 'Submitted' &amp;&amp; item.mentor_notes">Dikirim ulang setelah revisi.</p>
