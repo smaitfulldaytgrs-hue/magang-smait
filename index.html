@@ -7,9 +7,12 @@
   <meta name="theme-color" content="#4f46e5" />
   <link rel="manifest" href="./manifest.json" />
   <link rel="apple-touch-icon" href="./icon-192.png" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <style>
+@font-face{font-family:"Plus Jakarta Sans";font-weight:400;font-style:normal;font-display:swap;src:url(./vendor/pjs-400.woff2) format("woff2")}
+@font-face{font-family:"Plus Jakarta Sans";font-weight:500;font-style:normal;font-display:swap;src:url(./vendor/pjs-500.woff2) format("woff2")}
+@font-face{font-family:"Plus Jakarta Sans";font-weight:600;font-style:normal;font-display:swap;src:url(./vendor/pjs-600.woff2) format("woff2")}
+@font-face{font-family:"Plus Jakarta Sans";font-weight:700;font-style:normal;font-display:swap;src:url(./vendor/pjs-700.woff2) format("woff2")}
+@font-face{font-family:"Plus Jakarta Sans";font-weight:800;font-style:normal;font-display:swap;src:url(./vendor/pjs-800.woff2) format("woff2")}
 :root{
   --color-primary:#4f46e5;--color-primary-dark:#3730a3;--color-bg:#f3f4fc;--color-surface:#fff;
   --color-text:#1e1b4b;--color-text-muted:#64668b;--color-border:#e6e7f5;--color-disabled:#c7c9dd;--color-error:#e11d48;
@@ -315,7 +318,7 @@ function uuidv4() {
  * app.js — logic utama Sistem Informasi Magang (frontend PWA).
  * Ganti API_URL di bawah dengan URL deployment Web App Google Apps Script Anda.
  */
-const APP_VERSION = "2026-12-04.2";
+const APP_VERSION = "2026-12-04.3";
 const API_URL = "https://script.google.com/macros/s/AKfycbx2nrHDqeTBDv22mJJON7pMMSiO59UIJbdQDHI9iMPRrwHKAI6wmHKAUOoK3arkSPLpsg/exec";
 
 const CATEGORIES = [
@@ -415,6 +418,7 @@ function appState() {
     verifying: false,
     statusFilter: "", // dipakai saat kartu Beranda diklik
     openMap: {}, limMap: {},
+    uji: (function () { try { return localStorage.getItem("magang_uji") === "1"; } catch (e) { return false; } })(), ujiLog: [],
     reviewTab: "mine",
 
     // ---------- form weekly ----------
@@ -758,14 +762,46 @@ function appState() {
       setTimeout(() => { this.toasts = this.toasts.filter((t) => t.id !== id); }, ms);
     },
 
+    // ================= MODE UJI (sementara) =================
+    ujiRecord(label, t0, json, txt, sentLen) {
+      if (!this.uji) return;
+      const total = Math.round(performance.now() - t0);
+      const srv = json && json._srv_ms !== undefined ? json._srv_ms : null;
+      const row = { label, total, srv, net: srv === null ? null : Math.max(0, total - srv), kb: Math.round(((txt || "").length + (sentLen || 0)) / 102.4) / 10, at: new Date().toLocaleTimeString("id-ID") };
+      this.ujiLog = [row, ...this.ujiLog].slice(0, 14);
+    },
+    setUji(on) {
+      this.uji = !!on;
+      try { localStorage.setItem("magang_uji", on ? "1" : "0"); } catch (e) { /* abaikan */ }
+      if (!on) this.ujiLog = [];
+    },
+
+    // ================= CACHE LOKAL (tampilkan dulu, perbarui di belakang) =================
+    cacheKey(action, params) { return "mc:" + (this.session && this.session.user ? this.session.user.id : "-") + ":" + action + ":" + JSON.stringify(params || {}); },
+    cacheRead(k) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : null; } catch (e) { return null; } },
+    cacheWrite(k, data) { try { localStorage.setItem(k, JSON.stringify({ t: Date.now(), data })); } catch (e) { /* kuota penuh: abaikan */ } },
+    cacheClear() { try { Object.keys(localStorage).filter((k) => k.indexOf("mc:") === 0).forEach((k) => localStorage.removeItem(k)); } catch (e) { /* abaikan */ } },
+    async swr(action, params, apply) {
+      const k = this.cacheKey(action, params);
+      const c = this.cacheRead(k);
+      if (c && c.data !== undefined) apply(c.data);
+      const json = await this.apiGet(action, params);
+      if (json.status === "success") { this.cacheWrite(k, json.data); apply(json.data); }
+      return json;
+    },
+
     // ================= API LAYER =================
     async apiGet(action, params = {}) {
       const qs = new URLSearchParams({ action, session_token: this.session ? this.session.session_token : "", ...params });
+      if (this.uji) qs.set("uji", "1");
       let json;
+      const t0 = performance.now();
       this.busy++;
       try {
         const res = await fetch(API_URL + "?" + qs.toString());
-        json = await res.json();
+        const txt = await res.text();
+        json = JSON.parse(txt);
+        this.ujiRecord("GET " + action, t0, json, txt);
       } catch (err) {
         return { status: "offline" }; // jaringan mati / respons bukan JSON: pemanggil cukup abaikan
       } finally {
@@ -777,11 +813,16 @@ function appState() {
 
     async apiPost(action, payload = {}, { queueOffline = false, quiet = false } = {}) {
       const body = { action, session_token: this.session ? this.session.session_token : "", ...payload };
+      if (this.uji) body.uji = 1;
       let json;
+      const t0 = performance.now();
       this.busy++;
       try {
-        const res = await fetch(API_URL, { method: "POST", body: JSON.stringify(body) });
-        json = await res.json();
+        const sent = JSON.stringify(body);
+        const res = await fetch(API_URL, { method: "POST", body: sent });
+        const txt = await res.text();
+        json = JSON.parse(txt);
+        this.ujiRecord("POST " + action, t0, json, txt, sent.length);
         // sw.js membalas {status:"offline"} (bukan melempar error) saat jaringan mati.
         // Perlakukan sama dengan gagal jaringan supaya masuk antrean.
         if (json && json.status === "offline") throw new Error("offline");
@@ -929,14 +970,15 @@ function appState() {
       this.credentials = [];
       this.resetData(); // jangan biarkan data/penempatan akun sebelumnya terbawa ke akun berikutnya
       localStorage.removeItem("magang_session");
+      this.cacheClear();
       this.view = "dashboard";
     },
 
     // ================= DASHBOARD =================
     async refreshSummary() {
       if (!this.session || this.view !== "dashboard" || document.hidden || !this.online) return;
-      const json = await this.apiGet("dashboard_summary");
-      if (json.status === "success" && this.session) this.dashboard = json.data;
+      const json = await this.apiGet("bootstrap");
+      if (json.status === "success" && this.session) { this.dashboard = json.data.dashboard || {}; this.attSummary = json.data.att_summary || []; }
     },
 
     summaryRows() {
@@ -965,10 +1007,8 @@ function appState() {
     },
 
     async loadDashboard() {
-      const json = await this.apiGet("dashboard_summary");
-      if (json.status === "success") this.dashboard = json.data;
+      this.swr("bootstrap", {}, (d) => { this.dashboard = d.dashboard || {}; this.attSummary = d.att_summary || []; });
       if (this.session.user.role === "siswa") this.loadProfile();
-      this.loadAttSummary();
     },
 
     resetData() {
@@ -1045,10 +1085,7 @@ function appState() {
 
     // ================= LOGBOOK =================
     async loadLogbooks() {
-      const json = await this.apiGet("list_logbooks");
-      if (json.status === "success") {
-        this.logbooks = json.data.sort((a, b) => (a.date < b.date ? 1 : -1));
-      }
+      await this.swr("list_logbooks", {}, (d) => { this.logbooks = [...d].sort((a, b) => (a.date < b.date ? 1 : -1)); });
     },
 
     async openNewLogbook() {
@@ -1174,8 +1211,7 @@ function appState() {
 
     // ================= JURNAL MINGGUAN =================
     async loadWeekly() {
-      const json = await this.apiGet("list_weekly");
-      if (json.status === "success") this.weeklyList = json.data.sort((a, b) => a.week_number - b.week_number);
+      await this.swr("list_weekly", {}, (d) => { this.weeklyList = [...d].sort((a, b) => a.week_number - b.week_number); });
     },
 
     async openNewWeekly() {
@@ -1240,15 +1276,15 @@ function appState() {
     },
 
     async loadAttSummary() {
-      const json = await this.apiGet("attendance_summary");
-      if (json.status === "success") this.attSummary = json.data;
+      await this.swr("attendance_summary", {}, (d) => { this.attSummary = d; });
     },
 
     async loadAttendance() {
-      const [a, s, h] = await Promise.all([this.apiGet("list_attendance"), this.apiGet("attendance_summary"), this.apiGet("list_holidays")]);
-      if (a.status === "success") this.attendance = a.data;
-      if (s.status === "success") this.attSummary = s.data;
-      if (h.status === "success") this.holidays = h.data;
+      await Promise.all([
+        this.swr("list_attendance", {}, (d) => { this.attendance = d; }),
+        this.swr("attendance_summary", {}, (d) => { this.attSummary = d; }),
+        this.swr("list_holidays", {}, (d) => { this.holidays = d; })
+      ]);
     },
 
     mySummary() { return this.attSummary[0] || null; },
@@ -1517,8 +1553,7 @@ function appState() {
 
     // ================= LAPORAN AKHIR =================
     async loadReports() {
-      const json = await this.apiGet("list_reports");
-      if (json.status === "success") this.reports = json.data.sort((a, b) => String(a.student_name).localeCompare(String(b.student_name)));
+      await this.swr("list_reports", {}, (d) => { this.reports = [...d].sort((a, b) => String(a.student_name).localeCompare(String(b.student_name))); });
     },
 
     canUploadReport(r) {
@@ -2582,6 +2617,12 @@ function compressImageToBase64(file, maxDimension = 1280, quality = 0.7, targetK
           <!-- ============ PROFIL & NILAI ============ -->
           <template x-if="view === 'profile'">
             <div>
+              <div class="card slim" id="uji-card">
+                <div class="slim-row">
+                  <div><strong>Mode uji kecepatan</strong><p class="caption">Sementara. Menampilkan lama tiap permintaan di layar.</p></div>
+                  <button class="btn btn-secondary" id="uji-toggle" @click="setUji(!uji)" x-text="uji ? 'Matikan' : 'Nyalakan'"></button>
+                </div>
+              </div>
               <div class="card" x-show="placement">
                 <h2>Data Penempatan</h2>
                 <p class="caption">Instansi/Mitra</p>
@@ -2968,7 +3009,15 @@ function compressImageToBase64(file, maxDimension = 1280, quality = 0.7, targetK
       setTimeout(() => w.remove(), 650);
     });
   </script>
-  <script src="https://unpkg.com/alpinejs@3.x.x/dist/cdn.min.js" defer></script>
+
+  <div id="uji-panel" x-show="uji &amp;&amp; session" style="position:fixed;left:8px;right:8px;bottom:84px;z-index:60;background:rgba(20,20,30,.92);color:#fff;border-radius:12px;padding:8px 10px;font:11px/1.35 ui-monospace,Menlo,Consolas,monospace;max-height:34vh;overflow:auto">
+    <div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:4px"><strong>MODE UJI</strong><span>total · server · jaringan · KB</span><button type="button" @click="setUji(false)" style="background:none;border:1px solid #fff6;color:#fff;border-radius:6px;padding:0 6px">Matikan</button></div>
+    <template x-for="r in ujiLog" :key="r.at + r.label + r.total">
+      <div style="display:flex;justify-content:space-between;gap:6px"><span x-text="r.label"></span><span x-text="r.total + ' ms · ' + (r.srv === null ? '-' : r.srv + ' ms') + ' · ' + (r.net === null ? '-' : r.net + ' ms') + ' · ' + r.kb"></span></div>
+    </template>
+    <div x-show="ujiLog.length === 0">Belum ada permintaan. Buka halaman atau simpan sesuatu.</div>
+  </div>
+  <script src="./vendor/alpine-3.14.9.min.js" defer></script>
   <script>
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js"));
