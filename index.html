@@ -318,7 +318,7 @@ function uuidv4() {
  * app.js — logic utama Sistem Informasi Magang (frontend PWA).
  * Ganti API_URL di bawah dengan URL deployment Web App Google Apps Script Anda.
  */
-const APP_VERSION = "2026-12-04.3";
+const APP_VERSION = "2026-12-04.4";
 const API_URL = "https://script.google.com/macros/s/AKfycbx2nrHDqeTBDv22mJJON7pMMSiO59UIJbdQDHI9iMPRrwHKAI6wmHKAUOoK3arkSPLpsg/exec";
 
 const CATEGORIES = [
@@ -416,6 +416,7 @@ function appState() {
 
     categoryOptions: CATEGORIES,
     verifying: false,
+    dirAt: 0, hiddenIds: {},
     statusFilter: "", // dipakai saat kartu Beranda diklik
     openMap: {}, limMap: {},
     uji: (function () { try { return localStorage.getItem("magang_uji") === "1"; } catch (e) { return false; } })(), ujiLog: [],
@@ -439,6 +440,7 @@ function appState() {
 
     // ==========================================================
     init() {
+      this.warmServer();
       window.addEventListener("online", () => { this.online = true; this.syncQueue(); });
       window.addEventListener("offline", () => { this.online = false; });
       // Kata sandi sementara tidak bisa ditampilkan lagi: cegah tertutup tak sengaja.
@@ -526,7 +528,7 @@ function appState() {
       if (view === "admin_placements") this.loadPlacements();
       if (view === "admin_evaluations") { this.resetEvaluationForm(); this.loadPlacements(); this.loadEvaluations(); this.loadAttSummary(); }
       if (view === "admin_activity") this.loadActivity();
-      if (this.isStaff() && ["logbook", "weekly", "report", "review_queue", "profile", "attendance"].includes(view)) this.loadPlacements();
+      if (this.isStaff() && ["logbook", "weekly", "report", "review_queue", "profile", "attendance"].includes(view)) this.ensureDirectory();
     },
 
     // ================= ADMIN: AKSES PENUH =================
@@ -548,10 +550,10 @@ function appState() {
         : list;
     },
 
-    canEditLog(e) { return this.isAdmin() || (this.isStudent() && !e.is_locked); },
-    canSubmitLog(e) { return (this.isStudent() || this.isAdmin()) && !e.is_locked && (e.status === "Draft" || e.status === "Revision Needed"); },
-    canDeleteLog(e) { return this.isAdmin() || (this.isStudent() && e.status === "Draft"); },
-    canReviewLog(e) { return (this.role() === "guru" || this.isAdmin()) && e.status === "Submitted"; },
+    canEditLog(e) { if (e._saving || e._failed) return false; return this.isAdmin() || (this.isStudent() && !e.is_locked); },
+    canSubmitLog(e) { if (e._saving || e._failed) return false; return (this.isStudent() || this.isAdmin()) && !e.is_locked && (e.status === "Draft" || e.status === "Revision Needed"); },
+    canDeleteLog(e) { if (e._saving) return false; return this.isAdmin() || (this.isStudent() && e.status === "Draft"); },
+    canReviewLog(e) { if (e._saving) return false; return (this.role() === "guru" || this.isAdmin()) && e.status === "Submitted"; },
 
     canEditWeekly(w) { return this.isAdmin() || (this.isStudent() && (w.status === "Draft" || w.status === "Revision Needed")); },
     canSubmitWeekly(w) { return (this.isStudent() || this.isAdmin()) && (w.status === "Draft" || w.status === "Revision Needed"); },
@@ -762,6 +764,13 @@ function appState() {
       setTimeout(() => { this.toasts = this.toasts.filter((t) => t.id !== id); }, ms);
     },
 
+    // Bangunkan server Apps Script lebih awal (tanpa token: dijawab cepat "tidak sah", tetapi instans sudah hangat).
+    warmServer() {
+      try {
+        if (this.online) fetch(API_URL + "?action=ping", { keepalive: true }).catch(() => {});
+      } catch (e) { /* abaikan */ }
+    },
+
     // ================= MODE UJI (sementara) =================
     ujiRecord(label, t0, json, txt, sentLen) {
       if (!this.uji) return;
@@ -780,6 +789,9 @@ function appState() {
     cacheKey(action, params) { return "mc:" + (this.session && this.session.user ? this.session.user.id : "-") + ":" + action + ":" + JSON.stringify(params || {}); },
     cacheRead(k) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : null; } catch (e) { return null; } },
     cacheWrite(k, data) { try { localStorage.setItem(k, JSON.stringify({ t: Date.now(), data })); } catch (e) { /* kuota penuh: abaikan */ } },
+    cacheInvalidate() {
+      try { Object.keys(localStorage).filter((k) => k.indexOf("mc:") === 0 && k.indexOf(":list_users:") < 0 && k.indexOf(":list_placements:") < 0).forEach((k) => localStorage.removeItem(k)); } catch (e) { /* abaikan */ }
+    },
     cacheClear() { try { Object.keys(localStorage).filter((k) => k.indexOf("mc:") === 0).forEach((k) => localStorage.removeItem(k)); } catch (e) { /* abaikan */ } },
     async swr(action, params, apply) {
       const k = this.cacheKey(action, params);
@@ -826,6 +838,7 @@ function appState() {
         // sw.js membalas {status:"offline"} (bukan melempar error) saat jaringan mati.
         // Perlakukan sama dengan gagal jaringan supaya masuk antrean.
         if (json && json.status === "offline") throw new Error("offline");
+        if (json && json.status === "success") this.cacheInvalidate(); // data berubah: cache daftar lama jangan tampil lagi
       } catch (err) {
         if (queueOffline) {
           const client_uuid = payload.client_uuid || uuidv4();
@@ -1025,6 +1038,7 @@ function appState() {
       this.evaluations = [];
       this.users = [];
       this.placements = [];
+      this.dirAt = 0; this.hiddenIds = {};
       this.reviewQueue = [];
       this.activities = [];
       this.resetEvaluationForm();
@@ -1142,48 +1156,66 @@ function appState() {
         this.logbookFormError = "Penempatan Anda belum ditetapkan. Hubungi Admin/POKJA Magang.";
         return;
       }
-      this.logbookFormLoading = true;
+      // Simpan terasa instan: entri langsung tampil, foto dan simpan berjalan di belakang layar.
+      const photo = this.photoBase64;
+      const base = {
+        id: this.logbookForm.id || null,
+        placement_id: placementId,
+        date: this.logbookForm.date,
+        work_mode: this.logbookForm.work_mode,
+        category: CATEGORIES.filter((c) => this.logbookForm.categories.includes(c)).join(", "),
+        activity_desc: this.logbookForm.activity_desc,
+        obstacles: this.logbookForm.obstacles,
+        photo_drive_url: this.logbookForm.photo_drive_url || "",
+        client_uuid: uuidv4()
+      };
+      const tmp = { ...base, id: base.id || "tmp_" + base.client_uuid, status: "Draft", is_locked: false, mentor_notes: "", _saving: true, _photo: photo, _payload: base, _realId: base.id };
+      this.logbooks = [tmp, ...this.logbooks.filter((x) => x.id !== tmp.id)].sort((a, b) => (a.date < b.date ? 1 : -1));
+      this.view = "logbook";
+      this.statusFilter = "";
+      this.logbookFormError = "";
+      this.runLogbookSave(tmp);
+    },
+
+    async runLogbookSave(tmp) {
+      const payload = { ...tmp._payload };
+      let photoSkipped = false, photoError = "";
       try {
-        let photoUrl = this.logbookForm.photo_drive_url || "";
-        let photoSkipped = false;
-        let photoError = "";
-        if (this.photoBase64) {
+        if (tmp._photo) {
           const up = this.online
             ? await this.apiPost("upload_photo", {
-                placement_id: placementId,
-                photo_base64: this.photoBase64,
+                placement_id: payload.placement_id,
+                photo_base64: tmp._photo,
                 mime_type: "image/jpeg",
-                file_name: "bukti_" + this.logbookForm.date + ".jpg"
+                file_name: "bukti_" + payload.date + ".jpg"
               }, { quiet: true })
             : null;
-          if (up && up.status === "success") photoUrl = up.photo_drive_url;
-          else { photoSkipped = true; photoError = (up && up.message) || ""; } // beri tahu, jangan diam
+          if (up && up.status === "success") payload.photo_drive_url = up.photo_drive_url;
+          else { photoSkipped = true; photoError = (up && up.message) || ""; }
         }
-        const payload = {
-          id: this.logbookForm.id || null,
-          placement_id: placementId,
-          date: this.logbookForm.date,
-          work_mode: this.logbookForm.work_mode,
-          category: CATEGORIES.filter((c) => this.logbookForm.categories.includes(c)).join(", "),
-          activity_desc: this.logbookForm.activity_desc,
-          obstacles: this.logbookForm.obstacles,
-          photo_drive_url: photoUrl,
-          client_uuid: uuidv4()
-        };
         const json = await this.apiPost("save_logbook", payload, { queueOffline: true });
         if (json.status === "success" || json.status === "offline_queued") {
           this.toast(json.status === "success" ? "Draft tersimpan." : "Draft disimpan lokal (offline).", "success");
-          if (photoSkipped) {
-            this.toast("Foto belum terunggah. Buka draft ini saat online lalu pilih foto lagi. " + photoError, "warn", 9000);
-          }
-          this.view = "logbook";
-          this.loadLogbooks();
+          if (photoSkipped) this.toast("Foto belum terunggah. Buka draft ini saat online lalu pilih foto lagi. " + photoError, "warn", 9000);
+          this.logbooks = this.logbooks.filter((x) => x.id !== tmp.id);
+          await this.loadLogbooks();
         } else {
-          this.logbookFormError = json.message || "Gagal menyimpan.";
+          this.markSaveFailed(tmp, json.message || "Gagal menyimpan.");
         }
-      } finally {
-        this.logbookFormLoading = false;
+      } catch (err) {
+        this.markSaveFailed(tmp, "Gagal menyimpan.");
       }
+    },
+
+    markSaveFailed(tmp, msg) {
+      this.logbooks = this.logbooks.map((x) => (x.id === tmp.id ? { ...x, _saving: false, _failed: true, _error: msg } : x));
+      this.toast(msg + " Ketuk entri lalu pilih Coba lagi.", "error", 7000);
+    },
+
+    retryLogbookSave(entry) {
+      const tmp = { ...entry, _saving: true, _failed: false, _error: "" };
+      this.logbooks = this.logbooks.map((x) => (x.id === entry.id ? tmp : x));
+      this.runLogbookSave(tmp);
     },
 
     async submitLogbook(entry) {
@@ -1651,7 +1683,7 @@ function appState() {
       return tabs.map((t) => ({ ...t, count: this.reviewQueue.filter((x) => x.bucket === t.key).length }));
     },
 
-    reviewItems() { return this.reviewQueue.filter((x) => x.bucket === this.reviewTab); },
+    reviewItems() { return this.reviewQueue.filter((x) => x.bucket === this.reviewTab && !this.hiddenIds[x.id]); },
 
     // Penjelasan riwayat jurnal, disesuaikan dengan siapa yang melihat.
     reviewHint(w) {
@@ -1690,16 +1722,36 @@ function appState() {
       return answer.trim();
     },
 
+    // Keputusan langsung terlihat di layar; server menyusul. Gagal: tampilan dikembalikan dari server.
+    applyReviewLocally(action, payload) {
+      const approve = payload.decision === "approve";
+      if (action === "validate_logbook") {
+        this.logbooks = this.logbooks.map((x) => (x.id === payload.id ? { ...x, status: approve ? "Approved" : "Revision Needed", mentor_notes: payload.mentor_notes || x.mentor_notes } : x));
+      } else if (action === "verify_weekly") {
+        this.weeklyList = this.weeklyList.map((w) => {
+          if (w.id !== payload.id) return w;
+          const party = this.isAdmin() ? payload.party : this.role();
+          const n = { ...w, [party + "_status"]: approve ? "Approved" : "Revision Needed" };
+          n.status = !approve ? "Revision Needed" : (n.mentor_status === "Approved" && n.guru_status === "Approved" ? "Approved" : "Submitted");
+          return n;
+        });
+      }
+      this.hiddenIds = { ...this.hiddenIds, [payload.id]: true };
+    },
+
     async sendReview(action, payload) {
       if (this.verifying) return;
       this.verifying = true;
+      const reopen = action === "verify_weekly" && payload.decision === "revision" && this.isAdmin();
+      if (!reopen) this.applyReviewLocally(action, payload);
       try {
         const json = await this.apiPost(action, payload);
         if (json.status === "success") this.toast("Penilaian tersimpan.", "success");
         else if (json.status !== "unauthorized") this.toast(json.message || "Gagal menyimpan penilaian.", "error", 6000);
-        this.reloadAfterReview();
       } finally {
         this.verifying = false;
+        const h = { ...this.hiddenIds }; delete h[payload.id]; this.hiddenIds = h;
+        this.reloadAfterReview();
       }
     },
 
@@ -1717,14 +1769,19 @@ function appState() {
 
     // ================= ADMIN =================
     async loadUsers() {
-      const json = await this.apiGet("list_users");
-      if (json.status === "success") this.users = json.data;
+      await this.swr("list_users", {}, (d) => { this.users = d; });
     },
 
+    // Muat paksa (dipakai halaman Admin dan setelah data diubah).
     async loadPlacements() {
-      const json = await this.apiGet("list_placements");
-      if (json.status === "success") this.placements = json.data;
-      this.loadUsers(); // selalu segarkan agar akun baru muncul di pilihan
+      this.dirAt = Date.now();
+      await Promise.all([this.swr("list_placements", {}, (d) => { this.placements = d; }), this.loadUsers()]);
+    },
+
+    // Daftar siswa dan penempatan jarang berubah: cukup sekali per 10 menit, bukan tiap pindah halaman.
+    async ensureDirectory() {
+      if (this.dirAt && Date.now() - this.dirAt < 600000 && this.placements.length) return;
+      await this.loadPlacements();
     },
 
     async createUser() {
@@ -2169,9 +2226,11 @@ function compressImageToBase64(file, maxDimension = 1280, quality = 0.7, targetK
                       <h2 x-text="fmtShort(entry.date)"></h2>
                       <p class="caption" x-text="entry.work_mode + ' · ' + snip(entry.activity_desc, 60)"></p>
                     </div>
-                    <div class="right"><span class="badge" :class="statusBadgeClass(entry.status)"><span x-text="statusIcon(entry.status)"></span> <span x-text="statusLabel(entry.status)"></span></span><span class="chev">▸</span></div>
+                    <div class="right"><span class="badge" :class="statusBadgeClass(entry.status)"><span x-text="entry._saving ? '⏳' : entry._failed ? '⚠' : statusIcon(entry.status)"></span> <span x-text="entry._saving ? 'Menyimpan…' : entry._failed ? 'Gagal' : statusLabel(entry.status)"></span></span><span class="chev">▸</span></div>
                   </div>
                   <div class="detail" x-show="isOpen(entry.id)">
+                  <p class="hint" x-show="entry._failed" x-text="entry._error"></p>
+                  <div class="row-actions" x-show="entry._failed"><button class="btn btn-primary" @click="retryLogbookSave(entry)">Coba lagi</button></div>
                   <p class="hint" x-show="entry.status === 'Submitted' &amp;&amp; entry.mentor_notes">Dikirim ulang setelah revisi.</p>
                   <div class="tags">
                     <template x-for="c in String(entry.category || '').split(',').map((x) => x.trim()).filter(Boolean)" :key="c"><span class="tag" x-text="c"></span></template>
