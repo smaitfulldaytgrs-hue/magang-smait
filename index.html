@@ -145,6 +145,31 @@ img.preview{max-width:100%;border-radius:12px}
 /* detail isian */
 .head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
 .who-name{margin:0;font-weight:800;color:var(--color-primary-dark)}
+.tap{cursor:pointer;-webkit-tap-highlight-color:transparent;align-items:center}
+.card.item{padding:10px 14px;margin-bottom:8px}
+.card.item h2{font-size:15px;margin:0}
+.tap .caption{margin:2px 0 0;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:58vw}
+.tap .right{display:flex;align-items:center;gap:6px;flex-shrink:0}
+.chev{display:inline-block;transition:transform .2s;opacity:.55}
+.open>.tap .chev,.open>.group-head .chev{transform:rotate(90deg)}
+.detail{margin-top:10px;padding-top:10px;border-top:1px solid rgba(128,128,128,.25)}
+.card.group{padding:0;margin-bottom:8px;overflow:hidden}
+.group-head{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 14px;cursor:pointer;font-weight:700}
+.group-head small{font-weight:500;opacity:.7;display:block}
+.group-body{padding:0 8px 4px}
+.nohead .head{display:none}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.chip{border:1px solid rgba(128,128,128,.4);background:transparent;color:inherit;border-radius:999px;padding:6px 12px;font-size:13px;cursor:pointer}
+.chip.on{background:var(--color-primary,#4f46e5);color:#fff;border-color:transparent}
+.card.slim{padding:10px 14px;margin-bottom:8px}
+.slim p{margin:0}
+.slim-row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.slim-row .btn{padding:6px 12px;font-size:13px;flex-shrink:0}
+@media (max-width:480px){.stats .card.stat{padding:10px 8px;text-align:left}.stats .stat-icon{display:none}.stats .stat-num{font-size:26px;line-height:1.1}.stats .stat .caption{font-size:11px;margin:0}.row-title{margin:12px 0 6px;font-size:15px}.hero{padding:16px}}
+.moreBtn{width:100%;margin-bottom:12px}
+.detail .photo img{max-height:200px;width:auto;max-width:100%;object-fit:cover}
+.tap h2{white-space:nowrap}
+.field input[type=checkbox]{width:auto}
 .tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
 .tag{font-size:12px;font-weight:600;padding:4px 10px;border-radius:99px;background:#eef2ff;color:var(--color-primary-dark)}
 .label{margin:14px 0 2px;font-size:12px;font-weight:700;color:var(--color-text-muted)}
@@ -286,7 +311,7 @@ function uuidv4() {
  * app.js — logic utama Sistem Informasi Magang (frontend PWA).
  * Ganti API_URL di bawah dengan URL deployment Web App Google Apps Script Anda.
  */
-const APP_VERSION = "2026-12-03.2";
+const APP_VERSION = "2026-12-04.1";
 const API_URL = "https://script.google.com/macros/s/AKfycbx2nrHDqeTBDv22mJJON7pMMSiO59UIJbdQDHI9iMPRrwHKAI6wmHKAUOoK3arkSPLpsg/exec";
 
 const CATEGORIES = [
@@ -385,6 +410,7 @@ function appState() {
     categoryOptions: CATEGORIES,
     verifying: false,
     statusFilter: "", // dipakai saat kartu Beranda diklik
+    openMap: {}, limMap: {},
     reviewTab: "mine",
 
     // ---------- form weekly ----------
@@ -664,6 +690,12 @@ function appState() {
       return h < 11 ? "Selamat pagi" : h < 15 ? "Selamat siang" : h < 18 ? "Selamat sore" : "Selamat malam";
     },
 
+    fmtShort(v) {
+      const d = this.dateOnly(v);
+      if (!d) return "-";
+      const x = new Date(d + "T00:00:00");
+      return isNaN(x) ? d : x.toLocaleDateString("id-ID", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+    },
     fmtDate(v) {
       const d = this.dateOnly(v);
       if (!d) return "-";
@@ -1235,7 +1267,35 @@ function appState() {
 
     attStatusText(s) { return { Approved: "Sah", Pending: "Menunggu persetujuan", Rejected: "Ditolak", Invalid: "Tidak valid" }[s] || s; },
     attBadge(s) { return this.statusBadgeClass({ Approved: "Approved", Pending: "Submitted", Rejected: "Revision Needed", Invalid: "Revision Needed" }[s] || "Draft"); },
-    attDateText(a) { return a.end_date && a.end_date !== a.date ? this.fmtDate(a.date) + " s/d " + this.fmtDate(a.end_date) : this.fmtDate(a.date); },
+    attDateText(a) { return a.end_date && a.end_date !== a.date ? this.fmtShort(a.date) + " s/d " + this.fmtShort(a.end_date) : this.fmtShort(a.date); },
+    isOpen(k) { return !!this.openMap[k]; },
+    toggleOpen(k) { this.openMap = { ...this.openMap, [k]: !this.openMap[k] }; },
+    isOpenG(k) { const v = this.openMap[k]; return v === undefined ? !!this.statusFilter || !!this.attOnlyPending : v; },
+    toggleG(k) { this.openMap = { ...this.openMap, [k]: !this.isOpenG(k) }; },
+    moreOf(k) { this.limMap = { ...this.limMap, [k]: (this.limMap[k] || 10) + 10 }; },
+    rows(kind, list, o) {
+      const lim = (k) => this.limMap[k] || 10, out = [];
+      const key = o.key || ((x) => x.id);
+      if (!this.isStaff()) {
+        list.slice(0, lim(kind)).forEach((x) => out.push({ type: "item", key: kind + key(x), item: x }));
+        if (list.length > lim(kind)) out.push({ type: "more", key: "m" + kind, k: kind, left: list.length - lim(kind) });
+        return out;
+      }
+      const g = {}, order = [];
+      list.forEach((x) => { const p = o.pid(x); if (!g[p]) { g[p] = []; order.push(p); } g[p].push(x); });
+      order.sort((a, b) => String(o.name(g[a][0])).localeCompare(String(o.name(g[b][0]))));
+      order.forEach((p) => {
+        const items = g[p], gk = kind + ":" + p, pend = items.filter(o.pend).length;
+        const open = this.isOpenG(gk);
+        out.push({ type: "group", key: "g" + gk, gk, name: o.name(items[0]), total: items.length, pend, open });
+        if (open) {
+          items.slice(0, lim(gk)).forEach((x) => out.push({ type: "item", key: kind + key(x), item: x }));
+          if (items.length > lim(gk)) out.push({ type: "more", key: "m" + gk, k: gk, left: items.length - lim(gk) });
+        }
+      });
+      return out;
+    },
+    snip(t, n) { t = String(t || "").replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1) + "…" : t; },
     belumList() { return (this.attSummary || []).filter((s) => s.today_status === "Belum" || s.today_status === "Lewat"); },
     waLink(s) {
       let n = String(s.student_phone || "").replace(/\D/g, "");
@@ -1996,18 +2056,17 @@ function compressImageToBase64(file, maxDimension = 1280, quality = 0.7, targetK
                   <div class="bar"><i :style="'width:' + (periodPercent() || 0) + '%'"></i></div>
                 </div>
               </div>
-              <div class="card" id="att-card" x-show="isStudent() &amp;&amp; mySummary()">
-                <h2>Presensi</h2>
-                <p class="caption" x-text="todayText()"></p>
-                <div class="row-actions"><button class="btn btn-secondary" @click="goto('attendance')">Buka Presensi</button></div>
+              <div class="card slim" id="att-card" x-show="isStudent() &amp;&amp; mySummary()">
+                <div class="slim-row"><div><strong>Presensi</strong><p class="caption" x-text="todayText()"></p></div>
+                <button class="btn btn-secondary" @click="goto('attendance')">Buka</button></div>
               </div>
-              <div class="card" id="belum-line" x-show="role() !== 'mentor' &amp;&amp; isStaff() &amp;&amp; belumList().length">
-                <p>⏰ Belum presensi hari ini: <strong x-text="belumList().length"></strong> siswa</p>
-                <div class="row-actions"><button class="btn btn-secondary" @click="goto('attendance')">Lihat</button></div>
+              <div class="card slim" id="belum-line" x-show="role() !== 'mentor' &amp;&amp; isStaff() &amp;&amp; belumList().length">
+                <div class="slim-row"><p>⏰ Belum presensi hari ini: <strong x-text="belumList().length"></strong> siswa</p>
+                <button class="btn btn-secondary" @click="goto('attendance')">Lihat</button></div>
               </div>
-              <div class="card" id="att-pending" x-show="isStaff() &amp;&amp; dashboard.attendance_pending">
-                <p x-show="dashboard.attendance_pending">📷 Presensi menunggu persetujuan: <strong x-text="dashboard.attendance_pending || 0"></strong></p>
-                <div class="row-actions" x-show="role() !== 'mentor'"><button class="btn btn-secondary" @click="goto('attendance'); attOnlyPending = true">Lihat</button></div>
+              <div class="card slim" id="att-pending" x-show="isStaff() &amp;&amp; dashboard.attendance_pending">
+                <div class="slim-row"><p>📷 Presensi menunggu persetujuan: <strong x-text="dashboard.attendance_pending || 0"></strong></p>
+                <button class="btn btn-secondary" x-show="role() !== 'mentor'" @click="goto('attendance'); attOnlyPending = true">Lihat</button></div>
               </div>
               <div class="card" x-show="isStudent() &amp;&amp; (dashboard.revision_needed || dashboard.weekly_revision || dashboard.report_revision)">
                 <p>⚠ Perlu direvisi: <strong x-text="dashboard.revision_needed || 0"></strong> logbook, <strong x-text="dashboard.weekly_revision || 0"></strong> jurnal, dan <strong x-text="dashboard.report_revision || 0"></strong> laporan akhir.</p>
@@ -2033,10 +2092,12 @@ function compressImageToBase64(file, maxDimension = 1280, quality = 0.7, targetK
             </div>
           </template>
 
-          <template x-if="statusFilter &amp;&amp; (view === 'logbook' || view === 'weekly' || view === 'report')">
-            <div class="filter-note">
-              <span>Menampilkan: <strong x-text="statusLabel(statusFilter)"></strong></span>
-              <button type="button" class="btn btn-secondary" @click="statusFilter = ''">Tampilkan semua</button>
+          <template x-if="view === 'logbook' || view === 'weekly' || view === 'report'">
+            <div class="chips" id="status-chips">
+              <button type="button" class="chip" :class="!statusFilter &amp;&amp; 'on'" @click="statusFilter = ''">Semua</button>
+              <button type="button" class="chip" :class="statusFilter === 'Submitted' &amp;&amp; 'on'" @click="statusFilter = 'Submitted'">Menunggu</button>
+              <button type="button" class="chip" :class="statusFilter === 'Revision Needed' &amp;&amp; 'on'" @click="statusFilter = 'Revision Needed'">Perlu revisi</button>
+              <button type="button" class="chip" :class="statusFilter === 'Approved' &amp;&amp; 'on'" @click="statusFilter = 'Approved'">Selesai</button>
             </div>
           </template>
 
@@ -2049,17 +2110,30 @@ function compressImageToBase64(file, maxDimension = 1280, quality = 0.7, targetK
                 <div class="empty-state card"><span class="emoji">📓</span>Belum ada logbook.</div>
               </template>
 
-              <template x-for="entry in shown(logbooks)" :key="entry.id">
-                <div class="card">
-                  <div class="head">
-                    <div>
-                      <p class="who-name" x-show="isStaff()" x-text="studentName(entry.placement_id)"></p>
-                      <h2 x-text="fmtDate(entry.date)"></h2>
-                      <p class="caption" x-text="'Mode kerja: ' + entry.work_mode"></p>
-                      <p class="hint" x-show="entry.status === 'Submitted' &amp;&amp; entry.mentor_notes">Dikirim ulang setelah revisi.</p>
+              <template x-for="r in rows('logbook', shown(logbooks), { pid: (e) => e.placement_id, name: (e) => studentName(e.placement_id), pend: (e) => e.status === 'Submitted' })" :key="r.key">
+                <div>
+                  <template x-for="g in (r.type === 'group' ? [r] : [])" :key="g.key">
+                    <div class="card group" :class="g.open &amp;&amp; 'open'" :data-group="g.gk">
+                      <div class="group-head" @click="toggleG(g.gk)">
+                        <div><span x-text="g.name"></span><small x-text="g.total + ' entri' + (g.pend ? ' · ' + g.pend + ' menunggu' : '')"></small></div>
+                        <span class="chev">▸</span>
+                      </div>
                     </div>
-                    <span class="badge" :class="statusBadgeClass(entry.status)"><span x-text="statusIcon(entry.status)"></span> <span x-text="statusLabel(entry.status)"></span></span>
+                  </template>
+                  <template x-for="m in (r.type === 'more' ? [r] : [])" :key="m.key">
+                    <button type="button" class="btn btn-secondary moreBtn" @click="moreOf(m.k)" x-text="'Muat lebih banyak (' + m.left + ')'"></button>
+                  </template>
+                  <template x-for="entry in (r.type === 'item' ? [r.item] : [])" :key="entry.id">
+                <div class="card item" :class="isOpen(entry.id) &amp;&amp; 'open'" :data-log="entry.id">
+                  <div class="head tap" @click="toggleOpen(entry.id)">
+                    <div>
+                      <h2 x-text="fmtShort(entry.date)"></h2>
+                      <p class="caption" x-text="entry.work_mode + ' · ' + snip(entry.activity_desc, 60)"></p>
+                    </div>
+                    <div class="right"><span class="badge" :class="statusBadgeClass(entry.status)"><span x-text="statusIcon(entry.status)"></span> <span x-text="statusLabel(entry.status)"></span></span><span class="chev">▸</span></div>
                   </div>
+                  <div class="detail" x-show="isOpen(entry.id)">
+                  <p class="hint" x-show="entry.status === 'Submitted' &amp;&amp; entry.mentor_notes">Dikirim ulang setelah revisi.</p>
                   <div class="tags">
                     <template x-for="c in String(entry.category || '').split(',').map((x) => x.trim()).filter(Boolean)" :key="c"><span class="tag" x-text="c"></span></template>
                   </div>
@@ -2083,6 +2157,9 @@ function compressImageToBase64(file, maxDimension = 1280, quality = 0.7, targetK
                     <button class="btn btn-primary" x-show="canSubmitLog(entry)" @click="submitLogbook(entry)">Kirim</button>
                     <button class="btn btn-secondary danger" x-show="canDeleteLog(entry)" @click="deleteLogbook(entry)">Hapus</button>
                   </div>
+                  </div>
+                </div>
+                  </template>
                 </div>
               </template>
             </div>
@@ -2151,15 +2228,29 @@ function compressImageToBase64(file, maxDimension = 1280, quality = 0.7, targetK
               <template x-if="shown(weeklyList).length === 0">
                 <div class="empty-state card"><span class="emoji">🗓️</span>Belum ada jurnal mingguan.</div>
               </template>
-              <template x-for="w in shown(weeklyList)" :key="w.id">
-                <div class="card">
-                  <div class="head">
-                    <div>
-                      <p class="who-name" x-show="isStaff()" x-text="studentName(w.placement_id)"></p>
-                      <h2 x-text="'Minggu ke-' + w.week_number"></h2>
+              <template x-for="r in rows('weekly', shown(weeklyList), { pid: (e) => e.placement_id, name: (e) => studentName(e.placement_id), pend: (e) => e.status === 'Submitted' })" :key="r.key">
+                <div>
+                  <template x-for="g in (r.type === 'group' ? [r] : [])" :key="g.key">
+                    <div class="card group" :class="g.open &amp;&amp; 'open'" :data-group="g.gk">
+                      <div class="group-head" @click="toggleG(g.gk)">
+                        <div><span x-text="g.name"></span><small x-text="g.total + ' entri' + (g.pend ? ' · ' + g.pend + ' menunggu' : '')"></small></div>
+                        <span class="chev">▸</span>
+                      </div>
                     </div>
-                    <span class="badge" :class="statusBadgeClass(w.status)" x-text="statusLabel(w.status)"></span>
+                  </template>
+                  <template x-for="m in (r.type === 'more' ? [r] : [])" :key="m.key">
+                    <button type="button" class="btn btn-secondary moreBtn" @click="moreOf(m.k)" x-text="'Muat lebih banyak (' + m.left + ')'"></button>
+                  </template>
+                  <template x-for="w in (r.type === 'item' ? [r.item] : [])" :key="w.id">
+                <div class="card item" :class="isOpen(w.id) &amp;&amp; 'open'" :data-week="w.id">
+                  <div class="head tap" @click="toggleOpen(w.id)">
+                    <div>
+                      <h2 x-text="'Minggu ke-' + w.week_number"></h2>
+                      <p class="caption" x-text="snip(w.summary_text, 60)"></p>
+                    </div>
+                    <div class="right"><span class="badge" :class="statusBadgeClass(w.status)" x-text="statusLabel(w.status)"></span><span class="chev">▸</span></div>
                   </div>
+                  <div class="detail" x-show="isOpen(w.id)">
                   <div class="tags">
                     <template x-for="p in ['mentor', 'guru']" :key="p"><span class="badge" :class="statusBadgeClass(partyState(w, p) || 'Draft')" x-text="partyText(w, p)"></span></template>
                   </div>
@@ -2183,6 +2274,9 @@ function compressImageToBase64(file, maxDimension = 1280, quality = 0.7, targetK
                     <button class="btn btn-primary" x-show="canSubmitWeekly(w)" @click="submitWeekly(w)">Kirim</button>
                     <button class="btn btn-secondary danger" x-show="isAdmin()" @click="deleteWeekly(w)">Hapus</button>
                   </div>
+                  </div>
+                </div>
+                  </template>
                 </div>
               </template>
             </div>
@@ -2196,15 +2290,15 @@ function compressImageToBase64(file, maxDimension = 1280, quality = 0.7, targetK
                 <div class="empty-state card"><span class="emoji">📄</span>Tidak ada data laporan akhir.</div>
               </template>
               <template x-for="r in shown(reports)" :key="r.placement_id">
-                <div class="card">
-                  <div class="head">
+                <div class="card item" :class="isOpen('rp' + r.placement_id) &amp;&amp; 'open'" :data-rep="r.placement_id">
+                  <div class="head tap" @click="toggleOpen('rp' + r.placement_id)">
                     <div>
-                      <p class="who-name" x-show="isStaff()" x-text="r.student_name"></p>
-                      <h2>Laporan Akhir</h2>
+                      <h2 x-text="isStaff() ? r.student_name : 'Laporan Akhir'"></h2>
                       <p class="caption" x-text="r.company_name"></p>
                     </div>
-                    <span class="badge" :class="statusBadgeClass(r.status)"><span x-text="statusIcon(r.status)"></span> <span x-text="statusLabel(r.status)"></span></span>
+                    <div class="right"><span class="badge" :class="statusBadgeClass(r.status)"><span x-text="statusIcon(r.status)"></span> <span x-text="statusLabel(r.status)"></span></span><span class="chev">▸</span></div>
                   </div>
+                  <div class="detail" x-show="isOpen('rp' + r.placement_id)">
                   <p class="caption" x-show="reportDeadlineText(r)" x-text="reportDeadlineText(r)"></p>
                   <div class="tags" x-show="r.status !== 'Not Uploaded'">
                     <template x-for="p in ['guru', 'mentor']" :key="p"><span class="badge" :class="statusBadgeClass(r[p + '_status'] || 'Draft')" x-text="reportPartyText(r, p)"></span></template>
@@ -2227,6 +2321,7 @@ function compressImageToBase64(file, maxDimension = 1280, quality = 0.7, targetK
                       <span x-text="reportUploading ? 'Mengunggah...' : (r.file_url ? 'Unggah Ulang PDF' : 'Unggah PDF')"></span>
                     </button>
                     <input type="file" accept="application/pdf,.pdf" hidden :disabled="reportUploading" @change="uploadReport(r, $event.target)" />
+                  </div>
                   </div>
                 </div>
               </template>
@@ -2332,7 +2427,7 @@ function compressImageToBase64(file, maxDimension = 1280, quality = 0.7, targetK
                   <div class="card" id="belum-card">
                     <h2>Belum Presensi Hari Ini</h2>
                     <p class="caption" x-show="belumList().length === 0">Semua siswa sudah presensi, atau hari ini libur.</p>
-                    <template x-for="s in belumList()" :key="s.placement_id">
+                    <template x-for="s in belumList().slice(0, limMap.belum || 10)" :key="s.placement_id">
                       <div class="belum-row" :data-belum="s.placement_id" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--border,#e5e5e5)">
                         <div>
                           <strong x-text="s.student_name"></strong>
@@ -2342,6 +2437,7 @@ function compressImageToBase64(file, maxDimension = 1280, quality = 0.7, targetK
                         <span class="caption" x-show="!waLink(s)">No. HP kosong</span>
                       </div>
                     </template>
+                    <button type="button" class="btn btn-secondary moreBtn" x-show="belumList().length > (limMap.belum || 10)" @click="moreOf('belum')">Muat lebih banyak</button>
                   </div>
                   <div class="card overflow-x">
                     <h2>Rekap Presensi</h2>
@@ -2418,17 +2514,30 @@ function compressImageToBase64(file, maxDimension = 1280, quality = 0.7, targetK
               <template x-if="shownAttendance().length === 0">
                 <div class="empty-state card"><span class="emoji">📷</span>Belum ada data presensi.</div>
               </template>
-              <template x-for="a in shownAttendance()" :key="a.id">
-                <div class="card att-item" :data-att="a.id">
-                  <div class="head">
+              <template x-for="r in rows('att', shownAttendance(), { pid: (e) => e.placement_id, name: (e) => attName(e.placement_id), pend: (e) => e.status === 'Pending' })" :key="r.key">
+                <div>
+                  <template x-for="g in (r.type === 'group' ? [r] : [])" :key="g.key">
+                    <div class="card group" :class="g.open &amp;&amp; 'open'" :data-group="g.gk">
+                      <div class="group-head" @click="toggleG(g.gk)">
+                        <div><span x-text="g.name"></span><small x-text="g.total + ' entri' + (g.pend ? ' · ' + g.pend + ' menunggu' : '')"></small></div>
+                        <span class="chev">▸</span>
+                      </div>
+                    </div>
+                  </template>
+                  <template x-for="m in (r.type === 'more' ? [r] : [])" :key="m.key">
+                    <button type="button" class="btn btn-secondary moreBtn" @click="moreOf(m.k)" x-text="'Muat lebih banyak (' + m.left + ')'"></button>
+                  </template>
+                  <template x-for="a in (r.type === 'item' ? [r.item] : [])" :key="a.id">
+                <div class="card item att-item" :class="isOpen(a.id) &amp;&amp; 'open'" :data-att="a.id">
+                  <div class="head tap" @click="toggleOpen(a.id)">
                     <div>
-                      <p class="who-name" x-show="isStaff()" x-text="attName(a.placement_id)"></p>
                       <h2 x-text="attDateText(a)"></h2>
                       <p class="caption" x-text="a.type === 'Hadir' ? ('Hadir ' + a.time_in.replace(':', '.') + ' WITA, ' + a.work_mode + (a.late === 'Ya' ? ', terlambat' : a.late === 'Dimaafkan' ? ', terlambat dimaafkan' : '')) : a.type"></p>
-                      <p class="caption" x-show="attSourceText(a)" x-text="attSourceText(a)"></p>
                     </div>
-                    <span class="badge" :class="attBadge(a.status)" x-text="attStatusText(a.status)"></span>
+                    <div class="right"><span class="badge" :class="attBadge(a.status)" x-text="attStatusText(a.status)"></span><span class="chev">▸</span></div>
                   </div>
+                  <div class="detail" x-show="isOpen(a.id)">
+                  <p class="caption" x-show="attSourceText(a)" x-text="attSourceText(a)"></p>
                   <p class="value" x-show="a.reason" x-text="a.reason"></p>
                   <p class="note" x-show="a.guru_notes" x-text="'Catatan: ' + a.guru_notes"></p>
                   <template x-if="a.photo_url">
@@ -2458,6 +2567,9 @@ function compressImageToBase64(file, maxDimension = 1280, quality = 0.7, targetK
                     </template>
                     <button class="btn btn-secondary danger" @click="deleteAttendance(a)">Hapus</button>
                   </div>
+                  </div>
+                </div>
+                  </template>
                 </div>
               </template>
             </div>
@@ -2538,8 +2650,17 @@ function compressImageToBase64(file, maxDimension = 1280, quality = 0.7, targetK
               <template x-if="reviewItems().length === 0">
                 <div class="empty-state card"><span class="emoji">✅</span>Tidak ada data di tab ini.</div>
               </template>
-              <template x-for="item in reviewItems()" :key="item.id">
-                <div class="card">
+              <template x-for="item in reviewItems().slice(0, limMap.rq || 10)" :key="item.id">
+                <div class="card item" :class="isOpen('rq' + item.id) &amp;&amp; 'open'" :data-rq="item.id">
+                  <div class="head tap" @click="toggleOpen('rq' + item.id)">
+                    <div>
+                      <p class="who-name" x-text="studentName(item.placement_id)"></p>
+                      <p class="caption" x-text="item.week_number === undefined ? ('Logbook ' + fmtDate(item.date) + ' · ' + snip(item.activity_desc, 40)) : ('Jurnal minggu ke-' + item.week_number)"></p>
+                    </div>
+                    <div class="right"><span class="badge" :class="statusBadgeClass(item.status)" x-text="statusLabel(item.status)"></span><span class="chev">▸</span></div>
+                  </div>
+                  <div class="detail nohead" x-show="isOpen('rq' + item.id)">
+                  <p class="hint" x-show="item.week_number === undefined &amp;&amp; item.status === 'Submitted' &amp;&amp; item.mentor_notes">Dikirim ulang setelah revisi.</p>
                   <template x-if="item.week_number === undefined">
                     <div>
                       <p class="caption">LOGBOOK HARIAN</p>
@@ -2602,8 +2723,10 @@ function compressImageToBase64(file, maxDimension = 1280, quality = 0.7, targetK
                   </div>
                     </div>
                   </template>
+                  </div>
                 </div>
               </template>
+              <button type="button" class="btn btn-secondary moreBtn" x-show="reviewItems().length > (limMap.rq || 10)" @click="moreOf('rq')">Muat lebih banyak</button>
             </div>
           </template>
 
