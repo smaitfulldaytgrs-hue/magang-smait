@@ -89,7 +89,8 @@ button.btn:hover{transform:translateY(-2px)}
 button.btn:active,.bottom-nav button:active{transform:scale(.95)}
 button.btn.btn-primary{background:var(--gradient);color:#fff;box-shadow:0 6px 16px rgba(99,60,220,.28)}
 button.btn.btn-primary:hover{filter:brightness(1.1);box-shadow:var(--shadow-up)}
-button.btn.btn-secondary{background:#eef2ff;color:var(--color-primary);border-color:#dfe3ff}
+label.btn{min-height:44px;padding:0 16px;display:inline-flex;align-items:center;justify-content:center;gap:8px;font-size:14px;font-weight:700;border:1.5px solid transparent;border-radius:12px;cursor:pointer}
+label.btn.btn-secondary,button.btn.btn-secondary{background:#eef2ff;color:var(--color-primary);border-color:#dfe3ff}
 button.btn.btn-secondary:hover{background:#e0e7ff}
 .btn-block{width:100%}
 button.btn:disabled,button.btn.is-loading{background:var(--color-disabled);color:#fff;cursor:not-allowed;transform:none;box-shadow:none}
@@ -322,7 +323,7 @@ function uuidv4() {
  * app.js — logic utama Sistem Informasi Magang (frontend PWA).
  * Ganti API_URL di bawah dengan URL deployment Web App Google Apps Script Anda.
  */
-const APP_VERSION = "2026-12-05.5";
+const APP_VERSION = "2026-12-05.6";
 const API_URL = "https://script.google.com/macros/s/AKfycbx2nrHDqeTBDv22mJJON7pMMSiO59UIJbdQDHI9iMPRrwHKAI6wmHKAUOoK3arkSPLpsg/exec";
 
 const CATEGORIES = [
@@ -2313,7 +2314,10 @@ function compressImageToBase64(file, maxDimension = 1280, quality = 0.7, targetK
                 </div>
                 <div class="field">
                   <label>Foto Bukti Kegiatan</label>
-                  <input type="file" accept="image/*" capture="environment" @change="onPhotoSelected($event.target)" />
+                  <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                    <label class="btn btn-secondary" style="cursor:pointer;margin:0;">📷 Ambil Foto<input type="file" accept="image/*" capture="environment" hidden @change="onPhotoSelected($event.target)" /></label>
+                    <label class="btn btn-secondary" style="cursor:pointer;margin:0;">🖼 Pilih dari File<input type="file" accept="image/*" hidden @change="onPhotoSelected($event.target)" /></label>
+                  </div>
                 </div>
                 <p x-show="logbookFormError" x-text="logbookFormError" style="color:var(--color-error);font-size:13px;margin-bottom:12px;"></p>
                 <div style="display:flex;gap:8px;">
