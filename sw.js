@@ -1,4 +1,4 @@
-const CACHE_NAME = "magang-ic-v22";
+const CACHE_NAME = "magang-ic-v23";
 const APP_SHELL = [
   "./index.html",
   "./manifest.json",
